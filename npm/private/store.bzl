@@ -102,7 +102,7 @@ def types_path(path):
     views' layout, the same path under `node_modules.types/`: a view's walk
     up then meets the twins of the hoist and the importer's links where a
     tree's meets theirs."""
-    if not path.startswith("node_modules/"):
+    if path != "node_modules" and not path.startswith("node_modules/"):
         fail("types_path: {} is not under node_modules".format(path))
     return TYPES_DIR + "/" + path
 
