@@ -945,7 +945,7 @@ console.log('native wrapper module store: `+version+`');
 		it.Fail("an unused consumer package became a direct compiler dependency")
 	}
 	// aquery's inputs() must match the whole exec path.
-	query := fmt.Sprintf(`inputs(".*/%s/app/node_modules/culori", mnemonic("TsgoCheck", %s))`, base, target)
+	query := fmt.Sprintf(`inputs(".*/%s/app/node_modules.types/node_modules/culori", mnemonic("TsgoCheck", %s))`, base, target)
 	var shadowInputs struct {
 		Actions []json.RawMessage `json:"actions"`
 	}
