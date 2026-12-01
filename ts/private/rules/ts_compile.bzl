@@ -307,7 +307,8 @@ def _declaration_path_arg(pair):
     return _module_path(pair[0], pair[1])
 
 def _program_layout(package, sources, declarations, dependency_pairs, assets, emit):
-    dependency_moved = any([_module_path(source, output) != _logical_path(output) for source, output in dependency_pairs])
+    # A File published as itself sits at its own logical path, so only the other pairs can show a move.
+    dependency_moved = any([_module_path(source, output) != _logical_path(output) for source, output in dependency_pairs if source != output])
     root = _common_root(package, [_logical_path(source) for source in sources]) if emit or dependency_moved else package
     moved = root != package or dependency_moved
     if moved:
