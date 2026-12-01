@@ -457,7 +457,8 @@ go_binary(
 	wantStrings(t, "ts_compile pkg srcs", compile.AttrStrings("srcs"), []string{"notes.md", "read.ts"})
 }
 
-// A BUILD file with no rules is a Bazel package too, and so is one whose mapped
+// A BUILD file with no rules is a Bazel package too, and so is one holding a
+// filegroup this language writes by kind but not by name, and one whose mapped
 // TypeScript rules a run withdraws, since Gazelle leaves the file on disk.
 func TestGenerate_ABuildFileWithNoRulesKeepsItsFiles(t *testing.T) {
 	requireTsgo(t)
@@ -473,7 +474,9 @@ func TestGenerate_ABuildFileWithNoRulesKeepsItsFiles(t *testing.T) {
 		"pkg/bzl/defs.bzl":    "X = 1\n",
 		"pkg/mapped/BUILD.bazel": "load(\"//:defs.bzl\", \"custom_compile\")\n\n" +
 			"custom_compile(\n    name = \"mapped\",\n    srcs = [\"m.txt\"],\n)\n",
-		"pkg/mapped/m.txt": "m\n",
+		"pkg/mapped/m.txt":     "m\n",
+		"pkg/data/BUILD.bazel": "filegroup(\n    name = \"data\",\n    srcs = [\"d.txt\"],\n)\n",
+		"pkg/data/d.txt":       "d\n",
 	})
 	if output, err := protoGazelle(t, root); err != nil {
 		t.Fatalf("gazelle: %v\n%s", err, output)
