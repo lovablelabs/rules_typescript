@@ -316,10 +316,14 @@ def _declare_native_view(ctx, base, config, runfiles, canonical_links, runtime_f
     return outputs
 
 def validate_runfiles_modules(ctx, visible, demanded, consumer):
+    # A directory found clear of entries is clear for every later path beneath it.
+    clear = {}
     for path, expected in demanded:
-        parts = path.split("/")
-        for depth in range(len(parts) - 1, 0, -1):
-            parent = "/".join(parts[:depth])
+        parent = path
+        for _ in range(path.count("/")):
+            parent = parent.rpartition("/")[0]
+            if parent in clear:
+                break
             if parent in visible:
                 fail(("{} {}: cannot establish runtime File '{}' at '{}' beneath opaque runtime entry '{}'. " +
                       "Did you mean to keep that runfiles entry outside the module path, or publish individual Files?").format(
@@ -329,6 +333,7 @@ def validate_runfiles_modules(ctx, visible, demanded, consumer):
                     path,
                     parent,
                 ))
+            clear[parent] = True
         actual = visible.get(path)
 
         # Two targets sharing one link action yield distinct File objects for the same artifact.
