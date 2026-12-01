@@ -684,7 +684,12 @@ def vitest_config_action(
         if source.is_directory or runtime.is_directory:
             continue
         coordinate = runfiles_link_path(source)
-        reference = [coordinate, rlocation_path(ctx, source), rlocation_path(ctx, runtime), rlocation_path(ctx, selected.get(runtime, runtime)), "." + source.extension]
+
+        # A source published as itself and run unreplaced has one runfiles path, not three.
+        source_path = rlocation_path(ctx, source)
+        runtime_path = source_path if runtime == source else rlocation_path(ctx, runtime)
+        chosen = selected.get(runtime, runtime)
+        reference = [coordinate, source_path, runtime_path, runtime_path if chosen == runtime else rlocation_path(ctx, chosen), "." + source.extension]
         previous = module_references.get(coordinate)
         if previous != None and previous != reference:
             fail("ts_test {}: config module '{}' has conflicting runtime owners. Did you mean to retain one compiler owner for this source?".format(ctx.label, coordinate))
