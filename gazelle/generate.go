@@ -597,8 +597,10 @@ func (s *programStore) dataFiles(pkg string, tc *tsConfig) []string {
 }
 
 // inForeignBuild is whether a directory below pkg, at or above dir, has a BUILD
-// file with a rule this language does not write. That file stays a Bazel
-// package whatever this run writes, so no label of pkg can name a file there.
+// file that stays a Bazel package whatever this run writes: one on disk with no
+// rules, or one with a rule this language does not write. No label of pkg can
+// name a file there. A file of only this language's rules is no boundary, since
+// a run can withdraw them all.
 func (s *programStore) inForeignBuild(pkg, dir string) bool {
 	if s.emission == nil {
 		return false
@@ -608,8 +610,16 @@ func (s *programStore) inForeignBuild(pkg, dir string) bool {
 		if f == nil {
 			continue
 		}
+		// Generate records a directory without a BUILD file as one with no syntax tree.
+		if len(f.Rules) == 0 && f.File != nil {
+			return true
+		}
+		if len(f.Rules) == 0 {
+			continue
+		}
+		c := s.buildConfig(dir)
 		for _, r := range f.Rules {
-			if _, ours := tsKinds()[canonicalRule(s.repoConfig, r).Kind()]; !ours {
+			if _, ours := tsKinds()[canonicalRule(c, r).Kind()]; !ours {
 				return true
 			}
 		}
