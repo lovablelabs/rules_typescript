@@ -1,7 +1,7 @@
-"""runtime_scope_destinations against the linear scan over every scope it replaced."""
+"""runtime_scope_destinations against the linear scan it replaced, and the modules require_runtime_scopes checks."""
 
-load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load("//ts/private:providers.bzl", "runtime_scope_destinations", "runtime_scope_index")
+load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
+load("//ts/private:providers.bzl", "require_runtime_scopes", "runtime_scope_destinations", "runtime_scope_index")
 
 def _linear_destinations(scopes, source, runtime_path):
     source_dir = source.short_path.split("/")[:-1]
@@ -71,5 +71,67 @@ def _runtime_scope_destinations_test(ctx):
 
 runtime_scope_destinations_test = unittest.make(_runtime_scope_destinations_test)
 
+_SCOPE = _file("app/package.json")
+
+# (source, runtime path) per module. The second module of each case shares one directory with the first, which
+# passes, and fails for the other: a check made once for the first module's directory alone would miss it.
+_REQUIRED_SCOPES = {
+    # One source directory in two runtime directories, and the scope is published in the first.
+    "second_runtime_directory": struct(
+        modules = [("app/a.ts", "out/app/a.js"), ("app/b.ts", "moved/app/b.js")],
+        runtime_files = {"out/app/package.json": _SCOPE},
+        failure = "requires runtime package scope 'app/package.json'",
+        names = "at 'moved/app/package.json' for 'moved/app/b.js'",
+    ),
+    # Two source directories in one runtime directory, and only the first lies under the scope.
+    "second_source_directory": struct(
+        modules = [("app/c.ts", "out/flat/c.js"), ("lib/d.ts", "out/flat/d.js")],
+        runtime_files = {"out/flat/package.json": _SCOPE},
+        failure = "has no source package scope but acquires runtime manifest",
+        names = "module 'lib/d.ts' has no source package scope but acquires runtime manifest 'out/flat/package.json'",
+    ),
+}
+
+def _required_scopes_subject_impl(ctx):
+    case = _REQUIRED_SCOPES[ctx.attr.case]
+    require_runtime_scopes(
+        ctx.label,
+        None,
+        "the test",
+        runtime_files = case.runtime_files,
+        module_paths = [(_file(source), _file(runtime), runtime) for source, runtime in case.modules],
+        owners = [struct(runtime_files = [(_SCOPE, _SCOPE)])],
+    )
+    return []
+
+_required_scopes_subject = rule(
+    implementation = _required_scopes_subject_impl,
+    attrs = {"case": attr.string(values = _REQUIRED_SCOPES.keys())},
+)
+
+def _required_scopes_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    case = _REQUIRED_SCOPES[ctx.attr.case]
+    asserts.expect_failure(env, case.failure)
+    asserts.expect_failure(env, case.names)
+    return analysistest.end(env)
+
+_required_scopes_test = analysistest.make(
+    _required_scopes_test_impl,
+    expect_failure = True,
+    attrs = {"case": attr.string(values = _REQUIRED_SCOPES.keys())},
+)
+
 def runtime_scope_test_suite(name):
     unittest.suite(name, runtime_scope_destinations_test)
+    for case in _REQUIRED_SCOPES:
+        _required_scopes_subject(
+            name = "{}_{}_subject".format(name, case),
+            case = case,
+            tags = ["manual"],
+        )
+        _required_scopes_test(
+            name = "{}_{}_test".format(name, case),
+            case = case,
+            target_under_test = ":{}_{}_subject".format(name, case),
+        )
