@@ -113,6 +113,9 @@ go_test(
         "tsconfig_extends_test.go",
         "workers_pool_test.go",
     ],
+    # Each case holds a -test.parallel slot while its Gazelle subprocess runs, so
+    # cpu:4 has Bazel budget each shard the cores its four subprocesses use.
+    args = ["-test.parallel=4"],
     data = [
         ":gazelle_proto_test",
         ":gazelle_typescript",
@@ -129,6 +132,7 @@ go_test(
     },
     # The fixtures run Gazelle end to end; one shard alone approaches the medium timeout.
     shard_count = 8,
+    tags = ["cpu:4"],
     deps = [
         "//gazelle/incremental",
         "//gazelle/tsgolisting:listing",

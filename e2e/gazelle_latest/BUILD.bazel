@@ -22,7 +22,10 @@ go_test(
     name = "gazelle_test",
     size = "large",
     srcs = ["@rules_typescript//gazelle:test_srcs"],
-    args = ["-test.skip=^(TestDocs_|TestEdgeLabel_CuloriPairing$$|TestEdgeLabel_AugmentationNamesThePackage$$|TestOwner_SampleListingIsATestOnlyPackage$$|TestProgram_VitestConfigsDiscoveredAfterFirstListing$$)"],
+    args = [
+        "-test.parallel=4",
+        "-test.skip=^(TestDocs_|TestEdgeLabel_CuloriPairing$$|TestEdgeLabel_AugmentationNamesThePackage$$|TestOwner_SampleListingIsATestOnlyPackage$$|TestProgram_VitestConfigsDiscoveredAfterFirstListing$$)",
+    ],
     data = [
         ":gazelle_proto_test",
         ":gazelle_typescript",
@@ -34,6 +37,8 @@ go_test(
         "TS_GAZELLE": "$(rlocationpath :gazelle_typescript)",
     },
     shard_count = 8,
+    # Matches -test.parallel=4, as in //gazelle:typescript_test.
+    tags = ["cpu:4"],
     deps = [
         "@com_github_bazelbuild_buildtools//build",
         "@gazelle//config",

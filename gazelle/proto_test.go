@@ -531,6 +531,7 @@ func TestNativeProtoSelectionIsIndependentOfConsumerWalkOrder(t *testing.T) {
 		consumer := test.consumer
 		for _, override := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/%s/override=%t", consumer, test.source, override), func(t *testing.T) {
+				t.Parallel()
 				build := "# gazelle:exclude " + consumer + "/ignored.ts\n# gazelle:exclude schema/generated/value_pb.ts\n"
 				if override {
 					build += "# gazelle:resolve typescript schema/generated/value_pb.ts //schema:chosen\n"
@@ -733,6 +734,7 @@ ts_proto_config(name = "unused", out_dir = "generated", tsconfig = "//` + pkg + 
 func TestProtoOutputMembershipCannotCreateASecondCompilerOwner(t *testing.T) {
 	for _, discovery := range []string{"explicit imported", "wildcard", "wildcard kept root", "wildcard mapped kept root", "wildcard mapped scope publisher"} {
 		t.Run(discovery, func(t *testing.T) {
+			t.Parallel()
 			tree := map[string]string{
 				"MODULE.bazel": "module(name = \"native_proto_membership\")\n",
 				"schema/BUILD.bazel": `load("@rules_typescript//proto:defs.bzl", "ts_proto_config")
@@ -871,6 +873,7 @@ ts_test(name = "json_test", tags = ["authored-tag"], timeout = "short")
 		scope string
 	}{{false, "none"}, {true, "none"}, {false, "unused"}, {true, "unused"}, {false, "retained"}, {true, "retained"}} {
 		t.Run(fmt.Sprintf("generated-only roots cannot relocate parent exports/kept=%t/scope=%s", test.kept, test.scope), func(t *testing.T) {
+			t.Parallel()
 			const child = "schema/generated/plain/common"
 			tree := protoTree()
 			tree["BUILD.bazel"] += "# gazelle:resolve proto common/common.proto //schema/common:example_common_proto\n"

@@ -82,6 +82,7 @@ func requireAsCacheless(t *testing.T, root, what string) func() {
 }
 
 func TestResolveRecord_ReplaysWhenOnlyResolvedAttributesWereEdited(t *testing.T) {
+	t.Parallel()
 	requireTsgo(t)
 	root := writeTree(t, runRecordTree())
 	cache := t.TempDir()
@@ -105,6 +106,7 @@ func TestResolveRecord_ReplaysWhenOnlyResolvedAttributesWereEdited(t *testing.T)
 }
 
 func TestResolveRecord_ResolvesInFullWhenItsStartingStateChanged(t *testing.T) {
+	t.Parallel()
 	requireTsgo(t)
 	root := writeTree(t, runRecordTree())
 	cache := t.TempDir()
@@ -146,6 +148,7 @@ func TestResolveRecord_ResolvesInFullWhenItsStartingStateChanged(t *testing.T) {
 // A directory with no TypeScript, tsconfig.json, package.json or generated rule
 // holds nothing Resolve reads but its names, which the record checks as read.
 func TestResolveRecord_ReplaysWhenOnlyADirectoryWithoutTypeScriptChanged(t *testing.T) {
+	t.Parallel()
 	requireTsgo(t)
 	tree := runRecordTree()
 	tree["svc/BUILD.bazel"] = "sh_library(\n    name = \"svc\",\n    srcs = [\"run.sh\"],\n)\n"

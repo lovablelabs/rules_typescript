@@ -1254,6 +1254,7 @@ func TestLazyIndex_ALateReadNoLaterPackageHandsOverIsLogged(t *testing.T) {
 func TestGeneratedWranglerConfigCannotDisappearWithoutCheckoutCopy(t *testing.T) {
 	for _, producerDir := range []string{"worker", "worker/config"} {
 		t.Run(producerDir, func(t *testing.T) {
+			t.Parallel()
 			file := path.Join(producerDir, "wrangler.jsonc")
 			configPath := "./" + strings.TrimPrefix(file, "worker/")
 			wantFile := "wrangler.jsonc"
@@ -1604,6 +1605,7 @@ ts_config(name = "tsconfig", src = "tsconfig.json") # keep
 }
 
 func TestGazelleExclusionsPreventSourceUpload(t *testing.T) {
+	t.Parallel()
 	root := writeTree(t, map[string]string{
 		"MODULE.bazel": "module(name = \"excluded_inputs\")\n",
 		"BUILD.bazel": "# gazelle:exclude app/local.scratch.ts\n" +
@@ -1740,6 +1742,7 @@ func TestGeneratedConfigsKeepExplicitFileInputsWithoutDiscovery(t *testing.T) {
 	wantStrings(t, "library deps", onDiskRule(t, root, "app", "ts_compile", "app").AttrStrings("deps"), nil)
 	for _, selected := range []string{"generated.json", ":generated_config"} {
 		t.Run("stale selected "+selected, func(t *testing.T) {
+			t.Parallel()
 			producer := "genrule(name = \"config_source\", outs = [\"generated.json\"], cmd = \"echo config > $@\")\n"
 			build := loadDefs + `"ts_compile", "ts_config")` + "\n" + producer +
 				"ts_config(name = \"generated_config\", src = \"generated.json\")\n# keep\n" +
@@ -1930,6 +1933,7 @@ func TestExcludedProposedConfigsRespectKeptRules(t *testing.T) {
 	for _, attr := range []string{"filegroup.srcs", "ts_config.src", "ts_config.deps", "ts_test.config"} {
 		for _, keep := range []string{"rule", "attribute"} {
 			t.Run(attr+"/"+keep, func(t *testing.T) {
+				t.Parallel()
 				prefix, suffix := "# keep\n", ""
 				if keep == "attribute" {
 					prefix, suffix = "", " # keep"
@@ -2005,6 +2009,7 @@ func TestExcludedProposedConfigsRespectKeptRules(t *testing.T) {
 func TestMappedProgramRulesDoNotLoseDependencies(t *testing.T) {
 	for _, chained := range []bool{false, true} {
 		t.Run(fmt.Sprint(chained), func(t *testing.T) {
+			t.Parallel()
 			mapping := "# gazelle:map_kind ts_compile custom_compile //:defs.bzl\n# gazelle:map_kind ts_test custom_test //:defs.bzl\n"
 			if chained {
 				mapping += "# gazelle:map_kind custom_compile final_compile //:defs.bzl\n# gazelle:map_kind custom_test final_test //:defs.bzl\n"
@@ -2070,6 +2075,7 @@ func TestKeptCompilerConfigDoesNotResolveDiscardedTypes(t *testing.T) {
 			{"external", "@external//:tsconfig", true},
 		} {
 			t.Run(kind+"/"+configuration.name, func(t *testing.T) {
+				t.Parallel()
 				name, source := "app", "safe.ts"
 				if kind == "ts_test" {
 					name, source = "app_test", "safe.test.ts"
@@ -2169,6 +2175,7 @@ func TestUnobservedCompilerConfigCannotEraseExistingDependency(t *testing.T) {
 			{"authored config with select", "tsconfig.json", `select({"//conditions:default": ["` + source + `"]})`},
 		} {
 			t.Run(kind+"/"+selection.name, func(t *testing.T) {
+				t.Parallel()
 				selected, sources := selection.config, selection.sources
 				sourceKeep := ""
 				reason := "selected tsconfig \"" + selected + "\""
@@ -2262,6 +2269,7 @@ func TestKeptUnobservedCompilerConfigDoesNotResolveDirectoryImports(t *testing.T
 	for _, kind := range []string{"ts_compile", "ts_test"} {
 		for _, selected := range []string{"", "@external//:tsconfig"} {
 			t.Run(kind+"/"+selected, func(t *testing.T) {
+				t.Parallel()
 				name, source, value := "app", "index.ts", "value.ts"
 				if kind == "ts_test" {
 					name, source, value = "app_test", "index.test.ts", "value.test.ts"
@@ -2553,6 +2561,7 @@ func TestSourceModeDependencyDoesNotExposePrivateInputs(t *testing.T) {
 		compiler := input.emit != ""
 		for _, consumer := range []string{"borrowed", "direct", "remapped"} {
 			t.Run(fmt.Sprintf("%s/emit=%s/%s", extension, input.emit, consumer), func(t *testing.T) {
+				t.Parallel()
 				name := "value." + extension
 				config := `{"compilerOptions":{"module":"preserve","moduleResolution":"bundler","allowJs":true,"resolveJsonModule":true,"paths":{"#input":["../private/` + name + `"]},"types":[]},"include":["*.ts"]}`
 				imported := "import { value } from '#input'; export const actual: number = value;\n"
@@ -2825,6 +2834,7 @@ func TestSourceModeDependencyDoesNotExposeItsNpmImporter(t *testing.T) {
 		for _, use := range []string{"type", "value"} {
 			for _, ownerPaths := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/ownerPaths_%t", kind, use, ownerPaths), func(t *testing.T) {
+					t.Parallel()
 					config := `{"compilerOptions":{"module":"preserve","moduleResolution":"bundler","types":[]},"include":["*.ts"]}`
 					entry, name := "index.ts", "consumer"
 					if kind == "ts_test" {
@@ -2967,6 +2977,7 @@ func TestBorrowedSourceKeepsItsNpmImporterUntilACompilerOwnsIt(t *testing.T) {
 		{name: "equivalent consumer lookup adds no importer", target: "api.d.ts", inherited: true},
 	} {
 		t.Run(lookup.name, func(t *testing.T) {
+			t.Parallel()
 			declaration := "    dependencies:\n      dependency:\n        specifier: 1.0.0\n        version: 1.0.0\n"
 			lock := "lockfileVersion: '9.0'\nimporters:\n  .: {}\n  app: {}\n  shared:\n" + declaration
 			rootManifest, sharedManifest := `{"private":true}`, `{"private":true,"dependencies":{"dependency":"1.0.0"}}`
@@ -3018,11 +3029,13 @@ func TestBorrowedSourceKeepsItsNpmImporterUntilACompilerOwnsIt(t *testing.T) {
 	}
 	for _, extension := range []string{"ts", "d.ts"} {
 		t.Run(extension, func(t *testing.T) {
+			t.Parallel()
 			for _, lookup := range []struct {
 				typesDir string
 				shadow   bool
 			}{{"", false}, {"shared", false}, {"", true}} {
 				t.Run(fmt.Sprintf("inherited_package_types_in_%s_shadow_%t", orRepoRoot(lookup.typesDir), lookup.shadow), func(t *testing.T) {
+					t.Parallel()
 					typesDir := lookup.typesDir
 					declaration := "    dependencies:\n      '@types/dependency':\n        specifier: 1.0.0\n        version: 1.0.0\n"
 					lock := "lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      dependency:\n        specifier: 1.0.0\n        version: 1.0.0\n"
@@ -3282,6 +3295,7 @@ ts_compile(name = "shared", srcs = ["helper.`+extension+`"], package_scopes = ["
 func TestEmittedDependencyDoesNotHideDirectBorrowedInput(t *testing.T) {
 	for _, leaf := range []string{"leaf", "a_leaf"} {
 		t.Run(leaf, func(t *testing.T) {
+			t.Parallel()
 			root := writeTree(t, map[string]string{
 				"MODULE.bazel":      "module(name = \"emitted_intermediary\")\n",
 				"app/tsconfig.json": `{"compilerOptions":{"module":"preserve","moduleResolution":"bundler"},"files":["index.ts"]}`,
@@ -3369,6 +3383,7 @@ func TestKeptCompilerConfigDoesNotResolveDiscardedImports(t *testing.T) {
 	for _, kind := range []string{"ts_compile", "ts_test"} {
 		for _, selected := range []string{"safe.json", ":config_alias"} {
 			t.Run(kind+"/"+selected, func(t *testing.T) {
+				t.Parallel()
 				name, source := "app", "index.ts"
 				if kind == "ts_test" {
 					name, source = "app_test", "index.test.ts"
@@ -3434,6 +3449,7 @@ func TestPartialUpdateObservesKeptCompilerTypeInputs(t *testing.T) {
 	for _, kind := range []string{"ts_compile", "ts_test"} {
 		for _, selected := range []string{"safe.json", ":config_alias"} {
 			t.Run(kind+"/"+selected, func(t *testing.T) {
+				t.Parallel()
 				name, source := "app", "index.ts"
 				if kind == "ts_test" {
 					name, source = "app_test", "index.test.ts"
@@ -3533,6 +3549,7 @@ func TestKeptProgramSourcesDoNotResolveDiscardedImporters(t *testing.T) {
 		}
 		for _, keep := range []string{"rule", "attribute"} {
 			t.Run(kind+"/"+spelling.wrapped+"/"+keep, func(t *testing.T) {
+				t.Parallel()
 				name, suffix := "app", ".ts"
 				if kind == "ts_test" {
 					name, suffix = "app_test", ".test.ts"
@@ -3591,6 +3608,7 @@ func TestKeptForwardedRootsDoNotLoseCompilerEdges(t *testing.T) {
 	for _, discovery := range []string{"tsconfig extra absent", "tsconfig extra listed", "manifest"} {
 		for _, spelling := range []string{"direct", "filegroup", "nested alias"} {
 			t.Run(discovery+"/"+spelling, func(t *testing.T) {
+				t.Parallel()
 				source, extra, declaration := "extra.ts", "app/extra.ts", ""
 				tree := map[string]string{
 					"MODULE.bazel":      "module(name = \"kept_forwarded_roots\")\n",
@@ -3675,6 +3693,7 @@ func TestUnknownForwardedMembershipDoesNotWriteAnIncompleteClosure(t *testing.T)
 	} {
 		for _, ownership := range []string{"automatic", "manual", "ignored"} {
 			t.Run(forwarding.name+"/"+ownership, func(t *testing.T) {
+				t.Parallel()
 				keep := ""
 				if ownership == "manual" {
 					keep = "# keep\n"
@@ -3774,6 +3793,7 @@ filegroup(
 func TestKeptVitestConfigUsesSelectedClosure(t *testing.T) {
 	for _, selected := range []string{"safe.config.mts", ":safe.config.mts", "//app:safe.config.mts", "@//app:safe.config.mts", ":safe_config", ":config_alias", "//:vitest_config"} {
 		t.Run(selected, func(t *testing.T) {
+			t.Parallel()
 			tree := map[string]string{
 				"MODULE.bazel":          "module(name = \"kept_runtime_config\")\n",
 				"BUILD.bazel":           "# gazelle:exclude app/vitest.config.mts\n# gazelle:exclude app/unused.mjs\n",
@@ -3843,6 +3863,7 @@ func TestUnknownSelectedConfigCannotWithdrawRuntimeInputs(t *testing.T) {
 			{"unindexed partial", []string{"-index=false", "-r=false", "app"}},
 		} {
 			t.Run(selection+"/"+update.name, func(t *testing.T) {
+				t.Parallel()
 				const selected = `"//worker:vitest.config.mts"`
 				root := writeTree(t, map[string]string{
 					"MODULE.bazel":               "module(name = \"selected_config_identity\")\n",
@@ -4028,6 +4049,7 @@ func TestPartialUpdateKeptVitestConfigReadsSiblingTargets(t *testing.T) {
 		{"sibling map chain", "//routes:config_alias", "final_filegroup", "", "# gazelle:map_kind filegroup wrapped_filegroup //:defs.bzl\n# gazelle:map_kind wrapped_filegroup final_filegroup //:defs.bzl\n", "# gazelle:map_kind filegroup unrelated_filegroup //:defs.bzl\n"},
 	} {
 		t.Run(identity.name, func(t *testing.T) {
+			t.Parallel()
 			selected := identity.selected
 			tree := map[string]string{
 				"MODULE.bazel":             "module(name = \"sibling_config\")\n",
@@ -4311,6 +4333,7 @@ func TestRunnableAncestorScopeUsesOnePublishedCompilerOwner(t *testing.T) {
 		{"manual owner", "exports_files([\"package.json\"], visibility = [\"//app:__pkg__\"])\n" + loadDefs + "\"ts_compile\")\n# keep\nts_compile(name = \"root\", srcs = [\"package.json\"], visibility = [\"//visibility:public\"])\n", "//visibility:public", "", ""},
 	} {
 		t.Run("source visibility/"+policy.name, func(t *testing.T) {
+			t.Parallel()
 			consumer := policy.consumer
 			if consumer == "" {
 				consumer = "app"
@@ -4390,6 +4413,7 @@ func TestRunnableAncestorScopeUsesOnePublishedCompilerOwner(t *testing.T) {
 		})
 	}
 	t.Run("private scope retains same-package access", func(t *testing.T) {
+		t.Parallel()
 		root := writeTree(t, map[string]string{
 			"MODULE.bazel": "module(name = \"same_package_scope\")\n",
 			"BUILD.bazel": "exports_files([\"package.json\"], visibility = [\"//visibility:private\"])\n" + loadDefs + `"ts_test")
@@ -4406,6 +4430,7 @@ ts_test(name = "root_test", runner = "@rules_typescript//ts/runners:node_test")
 		wantLabels(t, "same-package scope dependency", onDiskRule(t, root, "", "ts_test", "root_test").AttrStrings("deps"), []string{":root"})
 	})
 	t.Run("kept visibility cannot widen a newly published source", func(t *testing.T) {
+		t.Parallel()
 		root := writeTree(t, map[string]string{
 			"MODULE.bazel": "module(name = \"kept_scope_visibility\")\n",
 			"BUILD.bazel": "exports_files([\"package.json\"], visibility = [\"//app:__pkg__\"])\n" + loadDefs + `"ts_compile")
@@ -4430,6 +4455,7 @@ ts_compile(
 		}
 	})
 	t.Run("one publisher cannot widen distinct source policies", func(t *testing.T) {
+		t.Parallel()
 		root := writeTree(t, map[string]string{
 			"MODULE.bazel": "module(name = \"scope_visibility_conflict\")\n",
 			"BUILD.bazel": "exports_files([\"package.json\"], visibility = [\"//app:__pkg__\"])\n" +
@@ -4455,6 +4481,7 @@ ts_compile(
 	for _, indexed := range []bool{false, true} {
 		for _, sources := range []string{`[]`, `["stale.ts"]`} {
 			t.Run(fmt.Sprintf("cold/%t/%s", indexed, sources), func(t *testing.T) {
+				t.Parallel()
 				root := writeTree(t, map[string]string{
 					"MODULE.bazel":      "module(name = \"cold_runtime_scope\")\n",
 					"BUILD.bazel":       "exports_files([\"package.json\"], visibility = [\"//visibility:public\"])\n",
@@ -4486,6 +4513,7 @@ ts_compile(
 	}
 	for _, owner := range []string{"generated", "named", "kept", "scope metadata", "foreign", "data only", "cycle"} {
 		t.Run(owner, func(t *testing.T) {
+			t.Parallel()
 			tree := map[string]string{
 				"MODULE.bazel":      "module(name = \"runtime_scope\")\n",
 				"BUILD.bazel":       "exports_files([\"package.json\"], visibility = [\"//visibility:public\"])\n",
@@ -4572,6 +4600,7 @@ func TestAncestorProgramShapeCannotOmitOrDuplicateRuntimeScopePublisher(t *testi
 					name += "/new-package=" + ancestor
 				}
 				t.Run(name, func(t *testing.T) {
+					t.Parallel()
 					appPackage := path.Join(ancestor, "app")
 					publisherName := packageName(ancestor)
 					publisherLabel := label.New("", ancestor, publisherName).String()
@@ -4832,6 +4861,7 @@ func TestExportRelocationRefusesBeforePublishingEitherPackage(t *testing.T) {
 		} {
 			for _, indexed := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/keyword=%t/indexed=%t", exports.name, keyword, indexed), func(t *testing.T) {
+					t.Parallel()
 					root := writeTree(t, map[string]string{
 						"MODULE.bazel":                "module(name = \"partial_exports\")\n",
 						"BUILD.bazel":                 "exports_files([\"package.json\"], visibility = [\"//parent/child:__pkg__\"])\n",
@@ -4933,6 +4963,7 @@ func TestExportRelocationRefusesBeforePublishingEitherPackage(t *testing.T) {
 	for _, existing := range []bool{false, true} {
 		for _, indexed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("unrelated unknown exports/existing=%t/indexed=%t", existing, indexed), func(t *testing.T) {
+				t.Parallel()
 				tree := map[string]string{
 					"MODULE.bazel":               "module(name = \"unrelated_exports\")\n",
 					"parent/child/package.json":  convergePlainPkg,
@@ -4975,6 +5006,7 @@ func TestExportRelocationRefusesBeforePublishingEitherPackage(t *testing.T) {
 func TestAncestorPackageScopeSurvivesEffectiveCompilerInputs(t *testing.T) {
 	for _, use := range []string{"runtime helper", "declaration helper", "root without edges", "kept discarded root", "kept retained root", "kept missing scope", "kept retained scope", "kept source scope", "kept supplied scope", "kept transitive scope", "kept emitted scope", "kept type-only scope", "kept module through scope"} {
 		t.Run(use, func(t *testing.T) {
+			t.Parallel()
 			suppliedScope := slices.Contains([]string{"kept source scope", "kept supplied scope", "kept transitive scope", "kept emitted scope", "kept type-only scope", "kept module through scope"}, use)
 			helper, value := "helper.ts", "value.ts"
 			source := "export { value } from '../shared/helper.js';\n"
@@ -5223,6 +5255,7 @@ func TestKeptDeclarationScopeRequiresRetainedCompilerInput(t *testing.T) {
 func TestDeclarationOnlyPackageSuppliesImportedDeclarations(t *testing.T) {
 	for _, extension := range []string{"ts", "mts", "cts"} {
 		t.Run(extension, func(t *testing.T) {
+			t.Parallel()
 			declaration := "value.d." + extension
 			internal := "internal.d." + extension
 			module := strings.Replace(extension, "ts", "js", 1)
@@ -5295,6 +5328,7 @@ func TestDeclarationOnlyPackageSuppliesImportedDeclarations(t *testing.T) {
 func TestBorrowedGeneratedPackageScopeRejectsMixedLayoutRegardlessOfCheckout(t *testing.T) {
 	for _, test := range []struct{ kind, scope string }{{"genrule", "foreign"}, {"ts_codegen", "foreign"}, {"genrule", ""}} {
 		t.Run(test.kind+"/"+test.scope, func(t *testing.T) {
+			t.Parallel()
 			const exports = `exports_files(["value.ts"], visibility = ["//app:__pkg__"])
 `
 			producer := `genrule(name = "manifest", outs = ["package.json"], cmd = "echo '{}' > $@", visibility = ["//app:__pkg__"])
@@ -5488,6 +5522,7 @@ func TestUntouchedCompilerOwnersDoNotLeakPrivateSources(t *testing.T) {
 				{"unindexed sibling", "", []string{"-index=false", "-r=false", "app"}},
 			} {
 				t.Run(spelling.name+"/"+input.name+"/"+update.name, func(t *testing.T) {
+					t.Parallel()
 					load := loadDefs + `"ts_compile")` + "\n"
 					if spelling.kind != "ts_compile" {
 						load = "load(\"//:defs.bzl\", \"" + spelling.kind + "\")\n"
@@ -5618,6 +5653,7 @@ func TestPartialIndexTestClaimCannotExposePrivateCompilerSource(t *testing.T) {
 }
 
 func TestPartialUpdatePreservesOwnersWithoutPromotingBorrowedSources(t *testing.T) {
+	t.Parallel()
 	root := writeTree(t, map[string]string{
 		"MODULE.bazel": "module(name = \"partial_inputs\")\n",
 		"BUILD.bazel": "# gazelle:generation_mode update_only\n" +
@@ -5858,6 +5894,7 @@ func TestUnimportedScalarOutputStaysOutOfEmittedProgram(t *testing.T) {
 		{"literal output cannot become a pattern", "value?.ts", "valueX.ts", "genrule", "literal pattern"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			tree := map[string]string{
 				"MODULE.bazel": "module(name = \"unimported_output\")\n",
 				"BUILD.bazel": loadDefs + `"ts_binary")
@@ -5993,6 +6030,7 @@ ts_codegen(name = "generated", out_dir = "generated", generator = ":generator")
 			args []string
 		}{{"recursive", nil}, {"parent only", []string{"-r=false", "."}}} {
 			t.Run(discovery+"/"+update.name+" cannot create a package from a generated copy", func(t *testing.T) {
+				t.Parallel()
 				files := map[string]string{
 					"MODULE.bazel":     "module(name = \"generated_root_membership\")\n",
 					"BUILD.bazel":      `genrule(name = "generated", outs = ["nested/gen.ts"], cmd = "unused")` + "\n",
@@ -6060,6 +6098,7 @@ func TestScalarFilesRejectUnsupportedCompilerSources(t *testing.T) {
 		{"configured declaration", "value.d.ts", "genrule", "export const value: Value = 1;\n", "import './stale-secret'; declare global { type Value = string; }\n"},
 	}
 	t.Run("accepted outputs ignore stale contents", func(t *testing.T) {
+		t.Parallel()
 		tree := map[string]string{
 			"MODULE.bazel": "module(name = \"generated_scalar\")\n",
 		}
@@ -6177,6 +6216,7 @@ func TestScalarFilesRejectUnsupportedCompilerSources(t *testing.T) {
 			continue
 		}
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			producer := fmt.Sprintf("genrule(name = \"values\", outs = [%q], cmd = \"echo generated > $@\")\n", test.file)
 			if test.producer == "ts_codegen" {
 				producer = loadDefs + `"ts_codegen")` + "\n" + fmt.Sprintf("ts_codegen(name = \"values\", outs = [%q], generator = \":generator\")\n", test.file)
@@ -6222,6 +6262,7 @@ func TestSiblingAliasOverrideCannotChangeInheritedProducerOrParentIndex(t *testi
 	for _, override := range []string{"a_override", "z_override"} {
 		for _, parentIndex := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/parent_index=%t", override, parentIndex), func(t *testing.T) {
+				t.Parallel()
 				consumerSource := "export { value } from '../m_generated/entry.mjs';\n"
 				deps := []string{"//m_generated:runtime"}
 				updates := [][]string{nil, {"-r=false", "consumer"}, {"-index=false", "-r=false", "consumer"}}
@@ -6312,6 +6353,7 @@ func TestMappedGeneratorCannotLoseRuntimeSiblingsAfterLiveRuleRefresh(t *testing
 		{"final_codegen", "# gazelle:map_kind ts_codegen mapped_codegen //:defs.bzl\n# gazelle:map_kind mapped_codegen final_codegen //:defs.bzl\n"},
 	} {
 		t.Run(spelling.kind, func(t *testing.T) {
+			t.Parallel()
 			root := writeTree(t, map[string]string{
 				"MODULE.bazel": "module(name = \"live_producer_identity\")\n",
 				"BUILD.bazel":  "",
@@ -6369,6 +6411,7 @@ func TestScalarGeneratedTypeScriptRetainsDeclaredOwnerBeforeOutputExists(t *test
 		}
 		for _, consumerKind := range consumers {
 			t.Run(identity.name+"/"+consumerKind, func(t *testing.T) {
+				t.Parallel()
 				configFile := "value.mjs"
 				if strings.HasPrefix(consumerKind, "config with .") {
 					configFile = "value" + strings.TrimPrefix(consumerKind, "config with ")
@@ -6513,6 +6556,7 @@ func TestColdScalarImportChoosesOnlyItsCompilerOwner(t *testing.T) {
 		{"two modes same fallback", "ts_codegen", "value.mts", "other.d.ts", "value.mjs", "", "", "value.d.mts", "shared"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			producer := test.producer + "(name = \"source\", outs = [\"missing/" + test.chosen + "\", \"missing/" + test.other + "\"], "
 			if test.producer == "genrule" {
 				producer += "cmd = \"echo generated > $@\")\n"
@@ -6934,6 +6978,7 @@ func TestGeneratedSelectionOwnsProgramMembership(t *testing.T) {
 				name = retained + "/excluded descendant"
 			}
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				files := `["index.ts"]`
 				index := "import type { Value } from '#value'; export type Result = Value;\n"
 				if retained == "configured root" {
@@ -7137,6 +7182,7 @@ func TestGeneratedDeclarationKnownTypeReasonsDoNotReachRuntime(t *testing.T) {
 				name += "/with value import"
 			}
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				index := "export const result = 1;\n"
 				wantSrcs := []string{"index.ts"}
 				tree := map[string]string{
@@ -7420,6 +7466,7 @@ func TestGeneratedResolverMetadataCannotSelectDeclaredCompilerOwners(t *testing.
 	for _, kind := range []string{"ts_compile", "custom_compile"} {
 		for _, redirect := range []string{"./alternate.ts", "../other/alternate.ts"} {
 			t.Run(kind+"/"+redirect, func(t *testing.T) {
+				t.Parallel()
 				load, directives := loadDefs+`"ts_compile")`+"\n", ""
 				if kind != "ts_compile" {
 					load = "load(\"//:defs.bzl\", \"custom_compile\")\n"
@@ -7462,6 +7509,7 @@ func TestGeneratedResolverMetadataCannotSelectDeclaredCompilerOwners(t *testing.
 func TestConfigAndTypeConsumersCannotTrustGeneratedResolverMetadata(t *testing.T) {
 	for _, consumer := range []string{"test config", "test config continuation", "configured types", "configured types continuation"} {
 		t.Run(consumer, func(t *testing.T) {
+			t.Parallel()
 			config := `{"compilerOptions":{"module":"preserve","moduleResolution":"bundler","types":[]},"files":["index.test.ts"]}`
 			if consumer == "configured types" {
 				config = `{"compilerOptions":{"module":"preserve","moduleResolution":"bundler","types":["../lib"]},"files":["index.test.ts"]}`
@@ -7513,6 +7561,7 @@ func TestKeptProgramRootsAdmitOnlyRequiredPackageMetadata(t *testing.T) {
 	for _, keep := range []string{"attribute", "rule"} {
 		for _, retained := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/retained=%t", keep, retained), func(t *testing.T) {
+				t.Parallel()
 				sources := `["safe.ts"]`
 				if retained {
 					sources = `["safe.ts", "nested/unused.ts"]`
@@ -7619,6 +7668,7 @@ func TestUntouchedCompilerMetadataCannotAbortUnrelatedUpdates(t *testing.T) {
 				{"unindexed sibling", "", []string{"-index=false", "-r=false", "app"}},
 			} {
 				t.Run(owner.name+"/"+metadata.name+"/"+update.name, func(t *testing.T) {
+					t.Parallel()
 					load := loadDefs + `"ts_compile")` + "\n"
 					if owner.kind != "ts_compile" {
 						load = "load(\"//:defs.bzl\", \"" + owner.kind + "\")\n"
@@ -7867,6 +7917,7 @@ exports_files(["value.ts"])
 func TestUnknownInheritedVitestConfigCannotWithdrawWorkerSettings(t *testing.T) {
 	for _, keep := range []string{"", "# keep\n"} {
 		t.Run(fmt.Sprintf("kept=%t", keep != ""), func(t *testing.T) {
+			t.Parallel()
 			root := writeTree(t, map[string]string{
 				"MODULE.bazel": `module(name = "unknown_inherited_config")`,
 				"BUILD.bazel": `OUTPUTS = ["vitest.config.mjs"]
@@ -7911,6 +7962,7 @@ filegroup(name = "wrangler_config", srcs = ["wrangler.jsonc"])
 		{name: "manual rules", groupKeep: "# keep\n", testKeep: "# keep\n"},
 	} {
 		t.Run("named Wrangler/"+consumer.name, func(t *testing.T) {
+			t.Parallel()
 			root := writeTree(t, map[string]string{
 				"MODULE.bazel":               `module(name = "unknown_named_wrangler")`,
 				"package.json":               `{"name":"w","devDependencies":{"@vitest/coverage-istanbul":"4.1.11"}}`,

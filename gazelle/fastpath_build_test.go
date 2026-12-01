@@ -109,6 +109,7 @@ func TestFastPath_ABuildEditGazelleRevertsIsWrittenBackWithoutAWalk(t *testing.T
 // A body edit's replay moves the walked directory's stat lines, which the build
 // snapshot is tied to through the record; a later BUILD edit still writes back.
 func TestFastPath_ABuildEditAfterABodyEditReplayIsWrittenBack(t *testing.T) {
+	t.Parallel()
 	requireTsgo(t)
 	root := writeTree(t, buildEditTree())
 	cache := t.TempDir()

@@ -109,7 +109,10 @@ func TestNonLiteralAttrValue(t *testing.T) {
 		}
 		for _, shape := range nonLiteralShapes[nc.class] {
 			name := fmt.Sprintf("%s/%s.%s/%s", nc.workspace, nc.kind, nc.attr, shape)
-			t.Run(name, func(t *testing.T) { runNonLiteralCase(t, tc, nc, shape) })
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				runNonLiteralCase(t, tc, nc, shape)
+			})
 		}
 	}
 }
@@ -126,7 +129,7 @@ func runNonLiteralCase(t *testing.T, tc convergeCase, nc nonLiteralCase, shape s
 		files[rel] = body
 	}
 	writeWorkspace(t, root, files)
-	captureLog(t, func() { convergeGazelle(t, root) })
+	gazelleOutput(t, root)
 	builds := buildFileBytes(t, root)
 
 	authored := writeNonLiteralAttr(t, root, nc, shape, false)
@@ -135,7 +138,7 @@ func runNonLiteralCase(t *testing.T, tc convergeCase, nc nonLiteralCase, shape s
 	if nc.attr == "srcs" && (nc.kind == "ts_compile" || nc.kind == "ts_test") && shape == "concat" {
 		assertUnknownInputsRefused(t, root, nc, label.New("", nc.pkg, nc.target).String())
 	} else {
-		logged := captureLog(t, func() { convergeGazelle(t, root) })
+		logged := gazelleOutput(t, root)
 		text := buildFileText(t, root, nc.pkg)
 
 		if declaredAttrExpr(t, root, nc) == nil {
@@ -157,7 +160,7 @@ func runNonLiteralCase(t *testing.T, tc convergeCase, nc nonLiteralCase, shape s
 				nc.kind, nc.target, nc.attr, shape, missing, indent(text), indentLog(logged))
 		}
 
-		logged = captureLog(t, func() { convergeGazelle(t, root) })
+		logged = gazelleOutput(t, root)
 		stillUnmergeable := !isLiteralAttrValue(declaredAttrExpr(t, root, nc))
 		if got := rewriteReported(logged, buildPath, nc); got != stillUnmergeable {
 			t.Fatalf("%s(%s).%s is %s after the merge and the next run reported it: %v. The "+
@@ -213,7 +216,7 @@ func assertKeepHoldsExpr(t *testing.T, root string, nc nonLiteralCase, shape str
 			keepFixtureRule(t, root, consumer)
 		}
 		for _, pass := range []string{"initial", "repeated"} {
-			logged := captureLog(t, func() { convergeGazelle(t, root) })
+			logged := gazelleOutput(t, root)
 			text := buildFileText(t, root, nc.pkg)
 			if got := bzl.FormatString(declaredAttrExpr(t, root, nc)); got != expression {
 				t.Fatalf("%s ownership changed the kept expression on %s run:\nwant: %s\ngot: %s", ownership, pass, expression, got)

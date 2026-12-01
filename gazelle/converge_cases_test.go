@@ -336,8 +336,12 @@ func TestConvergeAfterMutation(t *testing.T) {
 	requireTsgo(t)
 	for _, tc := range convergeCases() {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			for _, mut := range tc.mutations {
-				t.Run(mut.kind, func(t *testing.T) { runConvergeCase(t, tc, mut) })
+				t.Run(mut.kind, func(t *testing.T) {
+					t.Parallel()
+					runConvergeCase(t, tc, mut)
+				})
 			}
 		})
 	}
@@ -349,14 +353,14 @@ func runConvergeCase(t *testing.T, tc convergeCase, mut convergeMutation) {
 	scratch := t.TempDir()
 	writeWorkspace(t, scratch, tc.files)
 	applyMutation(t, scratch, mut)
-	captureLog(t, func() { convergeGazelle(t, scratch) })
+	gazelleOutput(t, scratch)
 	want := convergeSnapshot(t, scratch)
 
 	twoRun := t.TempDir()
 	writeWorkspace(t, twoRun, tc.files)
-	captureLog(t, func() { convergeGazelle(t, twoRun) })
+	gazelleOutput(t, twoRun)
 	applyMutation(t, twoRun, mut)
-	logged := captureLog(t, func() { convergeGazelle(t, twoRun) })
+	logged := gazelleOutput(t, twoRun)
 	got := convergeSnapshot(t, twoRun)
 
 	diff := snapshotDiff(want, got)
@@ -727,6 +731,7 @@ func TestTypesEntryIsADepOnTheTargetStagingIt(t *testing.T) {
 		{"config/tsconfig.build.json", `{"extends":"../../tsconfig.json","compilerOptions":{"types":["../../worker-configuration.d.ts"]},"include":["../*.ts"]}`},
 	} {
 		t.Run("selected_config_keeps_missing_ancestor_codegen/"+selected.src, func(t *testing.T) {
+			t.Parallel()
 			root := t.TempDir()
 			writeWorkspace(t, root, fixture.files)
 			applyMutation(t, root, mutation)
@@ -750,7 +755,7 @@ ts_config(
 			} {
 				wrapper := files["worker/test/tsconfig.json"]
 				writeWorkspace(t, root, files)
-				captureLog(t, func() { convergeGazelle(t, root) })
+				gazelleOutput(t, root)
 				r := onlyRuleOfKind(t, root, "worker/test", "ts_test")
 				if deps := r.AttrStrings("deps"); !contains(deps, "//worker:worker_types") {
 					t.Fatalf("selected config %s lost its missing ancestor codegen dependency: deps = %v, wrapper = %s",
@@ -764,7 +769,7 @@ ts_config(
 				} else if diff := snapshotDiff(before, convergeSnapshot(t, root)); diff != "" {
 					t.Fatalf("solution wrapper changed the generated targets:\n%s", diff)
 				}
-				captureLog(t, func() { convergeGazelle(t, root) })
+				gazelleOutput(t, root)
 				if diff := snapshotDiff(before, convergeSnapshot(t, root)); diff != "" {
 					t.Fatalf("selected config targets changed on the second run:\n%s", diff)
 				}
@@ -880,6 +885,7 @@ func TestEquivalentKeptConfigLabelsPreserveCompileInputs(t *testing.T) {
 			for _, keep := range []string{"attribute", "rule"} {
 				src := prefix + filename
 				t.Run(filename+"/"+src+"/"+keep, func(t *testing.T) {
+					t.Parallel()
 					attrKeep, ruleKeep := "", ""
 					if keep == "attribute" {
 						attrKeep = " # keep"
@@ -974,6 +980,7 @@ func TestNestedSelectedBaseKeepsConfigChainAcrossEditorRefresh(t *testing.T) {
 	} {
 		base, filename := selected.base, selected.filename
 		t.Run(base+"/"+filename, func(t *testing.T) {
+			t.Parallel()
 			root := writeTree(t, map[string]string{
 				"tsconfig.json": `{"compilerOptions":{"strict":true},"files":["root.ts"]}`,
 				"root.ts":       "export const root = 1;\n",

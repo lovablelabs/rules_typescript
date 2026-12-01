@@ -2233,6 +2233,7 @@ func TestResolveEdges_KnownTypePathsDoNotSelectWorkersPool(t *testing.T) {
 }
 
 func TestGazelle_WorkersPoolOriginAndWithdrawal(t *testing.T) {
+	t.Parallel()
 	const helperConfig = "import { cloudflareTest } from './pool/setup.mjs'; export default { plugins: [cloudflareTest({ wrangler: { configPath: './wrangler.jsonc' } })] };\n"
 	lock := strings.Replace(poolRepoLock, "  worker:\n", "  worker/pool:\n", 1)
 	lock = strings.Replace(lock, "  worker/pool:\n", "  worker:\n    devDependencies:\n      '@cloudflare/vitest-pool-workers':\n        specifier: 0.22.0\n        version: 0.22.0\n\n  worker/pool:\n", 1)
@@ -3359,6 +3360,7 @@ ts_codegen(name = "producer", outs = ["entry.ts", "helper.mjs"], generator = ":g
 func TestGeneratedScalarSourcesRetainAuthoredScopeWithoutReadingCheckout(t *testing.T) {
 	for _, selection := range []string{"import", "kept root"} {
 		t.Run(selection, func(t *testing.T) {
+			t.Parallel()
 			appBuild, index := "", "export { value } from '#generated';\n"
 			if selection == "kept root" {
 				appBuild = loadDefs + `"ts_compile")
