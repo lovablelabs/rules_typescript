@@ -170,22 +170,35 @@ def _runtime_file(ctx, src, rel, relocate, copies = None):
 def _runtime_scope_targets(destinations, module_pairs):
     index = runtime_scope_index([scope for scope, _destination in destinations])
     targets = {}
+
+    # The modules of one source directory placed in one runtime directory share their scopes and prefix lengths.
+    placements = {}
     for source, runtime in module_pairs:
         placed = runtime.path
-        directory = source.short_path.rpartition("/")[0]
-        source_depth = directory.count("/") + 1 if directory else 0
-        runtime_dir = placed.split("/")[:-1]
-        for depth, scopes in runtime_scope_ancestors(index, source.owner.workspace_root, directory):
-            distance = source_depth - depth
-            if distance > len(runtime_dir):
-                continue
-            for scope in scopes:
-                destination = "/".join(runtime_dir[:len(runtime_dir) - distance] + [scope.basename])
-                if (scope, destination) not in destinations:
+        short_path = source.short_path
+        directory = short_path.rpartition("/")[0]
+        workspace_root = source.owner.workspace_root
+        runtime_directory, runtime_separator, _basename = placed.rpartition("/")
+        placement = (workspace_root, directory, runtime_directory, runtime_separator)
+        scoped = placements.get(placement)
+        if scoped == None:
+            scoped = []
+            placements[placement] = scoped
+            source_depth = directory.count("/") + 1 if directory else 0
+            runtime_dir = placed.split("/")[:-1]
+            for depth, scopes in runtime_scope_ancestors(index, workspace_root, directory):
+                distance = source_depth - depth
+                if distance > len(runtime_dir):
                     continue
-                source_prefix = scope.short_path[:-len(scope.basename)]
-                runtime_prefix = destination[:-len(scope.basename)]
-                targets.setdefault((scope, destination), []).append({"source": "./" + source.short_path[len(source_prefix):], "runtime": "./" + placed[len(runtime_prefix):]})
+                for scope in scopes:
+                    destination = "/".join(runtime_dir[:len(runtime_dir) - distance] + [scope.basename])
+                    if (scope, destination) not in destinations:
+                        continue
+                    source_prefix = scope.short_path[:-len(scope.basename)]
+                    runtime_prefix = destination[:-len(scope.basename)]
+                    scoped.append(((scope, destination), len(source_prefix), len(runtime_prefix)))
+        for target, source_prefix, runtime_prefix in scoped:
+            targets.setdefault(target, []).append({"source": "./" + short_path[source_prefix:], "runtime": "./" + placed[runtime_prefix:]})
     return targets
 
 def _runtime_scope_data(ctx, scopes, module_scopes, direct_data, dependency_data, data_sources, incoming_scopes, module_pairs, preserve_sources, canonical_links):
@@ -206,9 +219,20 @@ def _runtime_scope_data(ctx, scopes, module_scopes, direct_data, dependency_data
     output_prefix = _bin_dir(ctx, ctx.label) + "/"
     candidates = runtime_scope_index(list(scopes) + module_scopes)
     destinations = {}
+
+    # The modules of one source directory placed in one runtime directory reach the same destinations.
+    projected = {}
     for source, runtime in module_pairs:
-        for scope, destination in runtime_scope_destinations(candidates, source, runtime.path).items():
-            if preserve_sources and runtime == source and destination not in available:
+        placed = runtime.path
+        retained = preserve_sources and runtime == source
+        source_directory, source_separator, _basename = source.short_path.rpartition("/")
+        runtime_directory, runtime_separator, _basename = placed.rpartition("/")
+        projection = (source.owner.workspace_root, source_directory, source_separator, runtime_directory, runtime_separator, retained)
+        if projection in projected:
+            continue
+        projected[projection] = True
+        for scope, destination in runtime_scope_destinations(candidates, source, placed).items():
+            if retained and destination not in available:
                 destination = runtime_scope_destinations(runtime_scope_index([scope]), source, _logical_path(runtime)).get(scope)
             if destination != None:
                 destinations[(scope, destination)] = True
