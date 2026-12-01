@@ -526,7 +526,14 @@ def _ts_test_impl(ctx):
                       "Did you mean to remove the conflicting data or runfiles entry?").format(ctx.label, source))
             staged[stage[source]] = file
             staged_demands.append((stage[source], file))
+
+        # A module's nearest scope is its directory's, so the first module of each directory answers for the rest.
+        compared = {}
         for path, _file in scoped_modules:
+            directory = path.rpartition("/")[:2]
+            if directory in compared:
+                continue
+            compared[directory] = True
             before = _nearest_scope(visible, path)
             after = _nearest_scope(staged, path)
             if before != after:
