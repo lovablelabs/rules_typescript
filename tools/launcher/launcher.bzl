@@ -111,8 +111,8 @@ def _beneath_another(paths):
                 if current in paths:
                     state = True
                     break
-                current, above, _basename = current.rpartition("/")
-                if not above:
+                current, separator, _basename = current.rpartition("/")
+                if not separator:
                     break
             for resolved in pending:
                 covered[resolved] = state

@@ -89,7 +89,7 @@ def _chain(ctx, program):
         npm_files = program.npm_files,
     )
 
-def _runtime_demands(ctx, program_inputs, test, owners, links, runtime_data, program_outputs, launched, package_sources, execution_paths, runtime_path, stage, canonical_links):
+def _runtime_demands(ctx, program_inputs, test, owners, links, runtime_data, program_outputs, launched, package_sources, execution_paths, stage, canonical_links):
     # Runtime source sets also carry npm stores; only first-party owners identify their module members.
     javascript = {canonical_runtime_file(file, links): True for file in test.transitive_js.to_list()}
     modules = {canonical_runtime_file(file, links): True for file in program_inputs.values()} | javascript
@@ -119,7 +119,7 @@ def _runtime_demands(ctx, program_inputs, test, owners, links, runtime_data, pro
     })
 
     # Runner links replace omitted Files (ES twins, for example); ordinary Files still take precedence.
-    # Each File's runfiles path is built once here and read by every pass below.
+    # The runfiles path of each ordinary File is built here, for every pass below to read.
     ordinary = {file: rlocation_path(ctx, file) for file in depset(
         program_outputs + launched.files,
         transitive = [launched.transitive_files] + package_sources,
@@ -133,7 +133,7 @@ def _runtime_demands(ctx, program_inputs, test, owners, links, runtime_data, pro
     for file in modules:
         path = ordinary.get(file)
         if path == None:
-            path = runtime_path(file)
+            path = rlocation_path(ctx, file)
             expected = replacements.get(file, launched.symlinks.get(runfiles_link_path(file), file))
         else:
             expected = replacements.get(file, file)
@@ -293,15 +293,17 @@ def _ancestor_scope_links(ctx, runfiles, owners, links, scoped_modules, visible_
     placed = {}
     index = runtime_scope_index(scopes)
 
-    # A placement reads the module's two directories alone, so their first module places the scope for the rest.
-    placements = {}
+    # A placement is (source workspace root, source directory, runtime directory, runtime separator). What it
+    # places depends on those alone, so its first module places the scope for the rest and is the module a
+    # failure names.
+    handled = {}
     for (path, runtime), sources in scoped_modules.items():
-        runtime_directory = path.rpartition("/")[:2]
+        runtime_directory, runtime_separator, _basename = path.rpartition("/")
         for source in sources:
-            placement = (source.owner.workspace_root, source.short_path.rpartition("/")[:2], runtime_directory)
-            if placement in placements:
+            placement = (source.owner.workspace_root, source.short_path.rpartition("/")[0], runtime_directory, runtime_separator)
+            if placement in handled:
                 continue
-            placements[placement] = True
+            handled[placement] = True
             module_dir = path.split("/")[:-1]
             for scope, destination in runtime_scope_destinations(index, source, path).items():
                 runtimes = published.get(scope, {}).keys()
@@ -476,7 +478,6 @@ def _ts_test_impl(ctx):
         launched,
         package_sources,
         [(runtime_path(file), replacements.get(file, file)) for file in entry_points],
-        runtime_path,
         stage,
         canonical_links,
     )
@@ -544,10 +545,10 @@ def _ts_test_impl(ctx):
         # A module's nearest scope is its directory's, so the first module of each directory answers for the rest.
         compared = {}
         for path, _file in scoped_modules:
-            directory = path.rpartition("/")[:2]
-            if directory in compared:
+            placement = path.rpartition("/")[:2]
+            if placement in compared:
                 continue
-            compared[directory] = True
+            compared[placement] = True
             before = _nearest_scope(visible, path)
             after = _nearest_scope(staged, path)
             if before != after:

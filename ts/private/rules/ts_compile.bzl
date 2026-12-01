@@ -179,10 +179,10 @@ def _runtime_scope_targets(destinations, placements):
         if scoped == None:
             scoped = []
             projected[projection] = scoped
-            directory = projection[1]
+            workspace_root, directory, _runtime_directory, _runtime_separator, _retained = projection
             source_depth = directory.count("/") + 1 if directory else 0
             runtime_dir = placed.split("/")[:-1]
-            for depth, scopes in runtime_scope_ancestors(index, projection[0], directory):
+            for depth, scopes in runtime_scope_ancestors(index, workspace_root, directory):
                 distance = source_depth - depth
                 if distance > len(runtime_dir):
                     continue
@@ -217,16 +217,15 @@ def _runtime_scope_data(ctx, scopes, module_scopes, direct_data, dependency_data
     destinations = {}
 
     # The modules of one source directory placed in one runtime directory reach the same destinations. A
-    # projection is (source workspace root, directory, separator, runtime directory, separator, retained).
+    # projection is (source workspace root, source directory, runtime directory, runtime separator, retained).
     projected = {}
     placements = []
     for source, runtime in module_pairs:
         placed = runtime.path
         short_path = source.short_path
         retained = preserve_sources and runtime == source
-        source_directory, source_separator, _basename = short_path.rpartition("/")
         runtime_directory, runtime_separator, _basename = placed.rpartition("/")
-        projection = (source.owner.workspace_root, source_directory, source_separator, runtime_directory, runtime_separator, retained)
+        projection = (source.owner.workspace_root, short_path.rpartition("/")[0], runtime_directory, runtime_separator, retained)
         placements.append((projection, short_path, placed))
         if projection in projected:
             continue

@@ -406,7 +406,7 @@ def runtime_scope_index(scopes):
 _NO_ANCESTORS = []
 
 def runtime_scope_ancestors(index, workspace_root, directory):
-    """(directory depth, scopes) for each scope directory at or above directory, nearest first."""
+    """(directory depth, scopes) for each scope directory at or above directory, nearest first; a shared list, not to be changed."""
     only = index.only
     if only != None:
         if workspace_root == only.workspace_root and (not only.directory or directory == only.directory or directory.startswith(only.prefix)):
@@ -528,7 +528,8 @@ def require_runtime_scopes(consumer, info, requirement, runtime_path = None, run
             provenance.setdefault(runtime, {})[source] = True
     index = runtime_scope_index(scopes)
 
-    # Each check below reads the module's two directories alone, so their first module answers for the rest.
+    # A placement is (source workspace root, source directory, runtime directory, runtime separator). Each check
+    # below reads those alone, so the first module of a placement answers for the rest.
     checked = {}
     for source, runtime, path in selected:
         runtime_directory, runtime_separator, _basename = path.rpartition("/")
