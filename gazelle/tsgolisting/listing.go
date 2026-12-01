@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/microsoft/typescript-go/internal/ast"
@@ -46,6 +47,7 @@ type Compiler struct {
 	libDir    string
 	files     collections.SyncMap[fileKey, *parsedFile]
 	templates collections.SyncMap[templateKey, string]
+	scopes    atomic.Pointer[scopes]
 }
 
 type fileKey struct {
@@ -57,6 +59,15 @@ type parsedFile struct {
 	once sync.Once
 	text string
 	file *ast.SourceFile
+	// Set with the parse under DropOnLeave: the directory the file's scope starts
+	// from, and false for a parse kept until DropParses.
+	home   string
+	homed  bool
+	key    fileKey
+	scope  string // Guarded by scopes.mu, as are placed and dropped.
+	placed bool
+	// Out of the cache: a listing that still holds the file places it nowhere.
+	dropped bool
 }
 
 // New lists with the lib files in libDir, the directory a release tsgo reads
@@ -66,8 +77,142 @@ func New(libDir string) *Compiler {
 }
 
 // DropParses frees every file c keeps; a later listing parses them again.
+// It also ends DropOnLeave: the parses after it are kept until the next DropParses.
 func (c *Compiler) DropParses() {
+	if s := c.scopes.Load(); s != nil {
+		s.mu.Lock()
+		s.swept = true
+		clear(s.held)
+		clear(s.left)
+		s.mu.Unlock()
+	}
 	c.files.Clear()
+}
+
+// DropOnLeave makes c drop a file's parse when [Compiler.LeaveDir] is called
+// for its scope: the smallest directory that holds home(file) and the
+// directory of the project of every listing that read the file.
+//
+// home is the file's directory, or for a file shared from a package store
+// the directory that holds every project that could read it; ok false keeps
+// the parse until [Compiler.DropParses]. A file a later listing reads again
+// is parsed again from the same text, so a drop never changes a listing.
+// Call it before the listings it is for.
+func (c *Compiler) DropOnLeave(home func(file string) (dir string, ok bool)) {
+	c.scopes.Store(&scopes{home: home, files: &c.files, held: map[string]map[*parsedFile]bool{}, left: map[string]bool{}})
+}
+
+// LeaveDir drops every parse whose scope is dir, the caller having run every
+// listing of a project under dir that it wants to share them. A parse whose
+// scope is under a directory left since is held in the closest directory
+// above it that is not.
+func (c *Compiler) LeaveDir(dir string) {
+	if s := c.scopes.Load(); s != nil {
+		s.leave(tspath.NormalizePath(dir))
+	}
+}
+
+// Parsed is the name of every file c keeps a parse of.
+func (c *Compiler) Parsed() []string {
+	var names []string
+	c.files.Range(func(key fileKey, _ *parsedFile) bool {
+		names = append(names, key.options.FileName)
+		return true
+	})
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// scopes is where each parse is held under DropOnLeave. Its mutex is held for
+// no parse. What reads or writes the cache beside it: GetSourceFile from
+// each running listing (its LoadOrStore, and its Store of a file whose text
+// changed, which takes mu so a drop never removes the newer parse), Parsed,
+// and DropParses. A drop frees nothing a running listing uses: its program
+// keeps its own pointer to each file it read.
+type scopes struct {
+	home  func(string) (string, bool)
+	files *collections.SyncMap[fileKey, *parsedFile]
+	mu    sync.Mutex
+	held  map[string]map[*parsedFile]bool
+	left  map[string]bool
+	swept bool
+}
+
+// parse is the parse of e from text, its home with it.
+func (s *scopes) parse(e *parsedFile, key fileKey, text string) {
+	e.key, e.text, e.file = key, text, parser.ParseSourceFile(key.options, text, key.kind)
+	if s != nil {
+		e.home, e.homed = s.home(key.options.FileName)
+	}
+}
+
+// read widens e's scope to hold reader, the directory of a project that read it.
+func (s *scopes) read(e *parsedFile, reader string) {
+	if s == nil || !e.homed {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.swept || e.dropped {
+		return
+	}
+	scope := e.home
+	if e.placed {
+		scope = e.scope
+	}
+	scope = commonDir(scope, reader)
+	if e.placed && scope == e.scope {
+		return
+	}
+	if e.placed {
+		delete(s.held[e.scope], e)
+	}
+	for s.left[scope] && tspath.GetDirectoryPath(scope) != scope {
+		scope = tspath.GetDirectoryPath(scope)
+	}
+	e.scope, e.placed = scope, true
+	if s.held[scope] == nil {
+		s.held[scope] = map[*parsedFile]bool{}
+	}
+	s.held[scope][e] = true
+}
+
+func (s *scopes) store(files *collections.SyncMap[fileKey, *parsedFile], key fileKey, e *parsedFile) {
+	if s == nil {
+		files.Store(key, e)
+		return
+	}
+	s.mu.Lock()
+	files.Store(key, e)
+	s.mu.Unlock()
+}
+
+func (s *scopes) leave(dir string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.swept {
+		return
+	}
+	s.left[dir] = true
+	for e := range s.held[dir] {
+		e.dropped = true
+		if current, ok := s.files.Load(e.key); ok && current == e {
+			s.files.Delete(e.key)
+		}
+	}
+	delete(s.held, dir)
+}
+
+// commonDir is the smallest directory that holds both a and b.
+func commonDir(a, b string) string {
+	for a != b && !strings.HasPrefix(b, strings.TrimSuffix(a, "/")+"/") {
+		parent := tspath.GetDirectoryPath(a)
+		if parent == a {
+			return a
+		}
+		a = parent
+	}
+	return a
 }
 
 // Run is `tsgo args` run in dir with stdout as its standard output, and
@@ -162,8 +307,13 @@ func (c *Compiler) compile(ctx context.Context, sys *system, commandLine *tsopti
 	host := &sharedHost{
 		CompilerHost: compiler.NewCachedFSCompilerHost(sys.GetCurrentDirectory(), sys.FS(), sys.DefaultLibraryPath(),
 			extendedConfigCache, c.tracer(sys.Writer(), config.Locale())),
-		files: &c.files,
-		done:  ctx.Done(),
+		files:  &c.files,
+		scopes: c.scopes.Load(),
+		reader: sys.cwd,
+		done:   ctx.Done(),
+	}
+	if configFileName != "" {
+		host.reader = tspath.GetDirectoryPath(configFileName)
 	}
 	program := compiler.NewProgram(compiler.ProgramOptions{Config: config, Host: host})
 	result, _ := tsc.EmitAndReportStatistics(tsc.EmitInput{
@@ -247,8 +397,11 @@ func (unbound) GetBindDiagnostics(context.Context, *ast.SourceFile) []*ast.Diagn
 // on its text and its parse options, as the language server's parse cache has it.
 type sharedHost struct {
 	compiler.CompilerHost
-	files *collections.SyncMap[fileKey, *parsedFile]
-	done  <-chan struct{}
+	files  *collections.SyncMap[fileKey, *parsedFile]
+	scopes *scopes
+	// The directory of the listing's project, which DropOnLeave scopes the files it reads to.
+	reader string
+	done   <-chan struct{}
 }
 
 func (h *sharedHost) GetSourceFile(options ast.SourceFileParseOptions) *ast.SourceFile {
@@ -261,21 +414,17 @@ func (h *sharedHost) GetSourceFile(options ast.SourceFileParseOptions) *ast.Sour
 	if !ok {
 		return nil
 	}
-	kind := core.GetScriptKindFromFileName(options.FileName)
-	entry, _ := h.files.LoadOrStore(fileKey{options, kind}, &parsedFile{})
-	entry.once.Do(func() {
-		entry.text, entry.file = text, parser.ParseSourceFile(options, text, kind)
-	})
-	if entry.text == text {
-		return entry.file
+	key := fileKey{options, core.GetScriptKindFromFileName(options.FileName)}
+	entry, _ := h.files.LoadOrStore(key, &parsedFile{})
+	entry.once.Do(func() { h.scopes.parse(entry, key, text) })
+	if entry.text != text {
+		// The file changed since a listing parsed it: the next listings read this text.
+		entry = &parsedFile{}
+		entry.once.Do(func() { h.scopes.parse(entry, key, text) })
+		h.scopes.store(h.files, key, entry)
 	}
-	// The file changed since a listing parsed it: the next listings read this text.
-	fresh := &parsedFile{}
-	fresh.once.Do(func() {
-		fresh.text, fresh.file = text, parser.ParseSourceFile(options, text, kind)
-	})
-	h.files.Store(fileKey{options, kind}, fresh)
-	return fresh.file
+	h.scopes.read(entry, h.reader)
+	return entry.file
 }
 
 // system is tsgo's own for a release build, whose lib files are on disk, with

@@ -104,6 +104,14 @@ and `-ts_verbose` says why. `-ts_listing_inproc=verify` also lists each through
 tsgo and fails on any difference in what the run reads from the two;
 `-ts_listing_inproc=off` always runs tsgo.
 
+Those parses stay until the walk ends. `-ts_evict_parses` drops each one as
+soon as the walk has left the smallest directory that holds the file and the
+project of every listing that read it, and no listing of a project there is
+queued or running. A file in the pnpm store is scoped to every project whose
+lockfile importer reaches its package, directly, through a `link:` or through
+another package. A listing that reads a dropped file later parses it again,
+so the listings and BUILD files are the same; it is off by default.
+
 `-ts_listing_cache=<dir>` keeps each listing across runs, reused while every
 file, probe, config and include directory it read is unchanged. Its probes skip
 `node_modules`, so each listing also reads the root's

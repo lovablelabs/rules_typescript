@@ -419,6 +419,14 @@ func configureTsConfig(c *config.Config, rel string, f *rule.File, dirInfo func(
 		case !errors.Is(err, fs.ErrNotExist):
 			fatalf("typescript: %s: %v", pnpmLockfileName, err)
 		}
+		if evictParses {
+			var lines []string
+			if tc.lock != nil {
+				data, _ := readInput(filepath.Join(c.RepoRoot, pnpmLockfileName))
+				lines = strings.Split(string(data), "\n")
+			}
+			tc.programs.startParseScopes(c.RepoRoot, lines)
+		}
 	}
 
 	tc.programs.recordEmissionConsumers(c, rel)

@@ -240,3 +240,95 @@ func pnpmFileTarball(version string) bool {
 	return strings.HasPrefix(version, "file:") &&
 		(strings.HasSuffix(version, ".tgz") || strings.HasSuffix(version, ".tar.gz"))
 }
+
+// pnpmPackageScopes maps each package the lockfile installs, as name@version,
+// to the deepest directory that holds every importer that depends on it:
+// directly, through a link: to another importer, or through the packages
+// it depends on.
+func pnpmPackageScopes(lines []string, importers map[string]*pnpmImporter) map[string]string {
+	deps := map[string][]string{}
+	for _, section := range []string{"packages", "snapshots"} {
+		body, _ := pnpmSection(lines, section)
+		from, listing := "", false
+		for _, raw := range body {
+			indent, stripped, ok := pnpmContentLine(raw)
+			switch {
+			case !ok:
+			case indent == 2:
+				name, version := parsePnpmPackageKey(pnpmMappingKey(stripped))
+				from, listing = name+"@"+version, false
+				if name == "" || version == "" {
+					from = ""
+				}
+			case indent == 4:
+				listing = from != "" && (stripped == "dependencies:" || stripped == "optionalDependencies:")
+			case indent == 6 && listing:
+				if name, version, found := strings.Cut(stripped, ":"); found {
+					if id := pnpmPackageID(strings.Trim(strings.TrimSpace(name), "'\""), version); id != "" {
+						deps[from] = append(deps[from], id)
+					}
+				}
+			}
+		}
+	}
+	scopes := map[string]string{}
+	for dir := range importers {
+		linked, seen := map[string]bool{}, map[string]bool{}
+		var walk []string
+		importer := []string{dir}
+		for len(importer) > 0 {
+			at := importer[len(importer)-1]
+			importer = importer[:len(importer)-1]
+			if linked[at] || importers[at] == nil {
+				continue
+			}
+			linked[at] = true
+			for name, version := range importers[at].deps {
+				if id := pnpmPackageID(name, version); id != "" {
+					walk = append(walk, id)
+				}
+			}
+			for _, to := range importers[at].links {
+				importer = append(importer, to)
+			}
+		}
+		for len(walk) > 0 {
+			id := walk[len(walk)-1]
+			walk = walk[:len(walk)-1]
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			walk = append(walk, deps[id]...)
+			if scope, ok := scopes[id]; ok {
+				scopes[id] = commonRelDir(scope, dir)
+			} else {
+				scopes[id] = dir
+			}
+		}
+	}
+	return scopes
+}
+
+// pnpmPackageID is the name@version a dependency's resolved version names:
+// an alias's target, else the name at the version without its peers; "" for
+// a link or a file.
+func pnpmPackageID(name, version string) string {
+	version = strings.Trim(strings.TrimSpace(version), "'\"")
+	if target := pnpmAliasTarget(version); target != "" {
+		return target
+	}
+	version, _, _ = strings.Cut(version, "(")
+	if name == "" || version == "" || strings.Contains(version, ":") {
+		return ""
+	}
+	return name + "@" + version
+}
+
+// commonRelDir is the deepest repository directory that holds both a and b.
+func commonRelDir(a, b string) string {
+	for a != "" && a != b && !strings.HasPrefix(b, a+"/") {
+		a = parentDir(a)
+	}
+	return a
+}
