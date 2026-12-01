@@ -499,7 +499,15 @@ def require_runtime_scopes(consumer, info, requirement, runtime_path = None, run
             scopes[source] = True
             provenance.setdefault(runtime, {})[source] = True
     index = runtime_scope_index(scopes)
+
+    # Each check below reads the module's two directories alone, so their first module answers for the rest.
+    checked = {}
     for source, runtime, path in selected:
+        runtime_directory, runtime_separator, _basename = path.rpartition("/")
+        placement = (source.owner.workspace_root, source.short_path.rpartition("/")[0], runtime_directory, runtime_separator)
+        if placement in checked:
+            continue
+        checked[placement] = True
         runtime_dir = path.split("/")[:-1]
         destinations = runtime_scope_destinations(index, source, path)
         nearest = None
