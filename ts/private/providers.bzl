@@ -379,6 +379,14 @@ Mode 2 — Generated config (use_generated_config = True):
 )
 
 def runtime_scope_index(scopes):
+    """Indexes package scopes by the directory that holds them.
+
+    Args:
+        scopes: the scope Files.
+
+    Returns:
+        A struct for runtime_scope_ancestors to look scopes up in.
+    """
     by_directory = {}
     for scope in scopes:
         by_directory.setdefault((scope.owner.workspace_root, scope.short_path.rpartition("/")[0]), {})[scope] = True
