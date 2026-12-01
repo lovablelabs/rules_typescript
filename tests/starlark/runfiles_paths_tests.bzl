@@ -50,14 +50,17 @@ def _runfiles_visible_paths_test(ctx):
     env = unittest.begin(ctx)
     context = struct(workspace_name = _WORKSPACE)
 
-    # Every ancestor relation: a directory entry over files and over another directory entry, a sibling that
-    # only shares a name prefix, a second top-level tree, another repository, and a path with no directory.
+    # The ancestor relations: a directory entry three, four and five directories above a file, over another
+    # directory entry and over two files of one directory, siblings that only share a name prefix, a second
+    # top-level tree, another repository, a path with no directory, and a link at a file's own path.
     files = [_file(path) for path in [
         "app",
         "app/lib",
         "app/lib/a.js",
-        "app/lib/deep/b.js",
+        "app/lib/deep/far/down/b.js",
+        "app/lib/deep/far/h.js",
         "app/library/c.js",
+        "app-lib/i.js",
         "app.js",
         "other/d.js",
         "../dep/pkg",
@@ -68,6 +71,7 @@ def _runfiles_visible_paths_test(ctx):
         _link("app/lib/deep", "generated/deep"),
         _link("other", "generated/other"),
         _link("linked/g.js", "generated/g.js"),
+        _link("app/lib/a.js", "generated/a.js"),
     ]
     for chosen in range(1 << len(files)):
         subset = [file for position, file in enumerate(files) if chosen & (1 << position)]
