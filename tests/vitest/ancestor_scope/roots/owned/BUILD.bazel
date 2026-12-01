@@ -9,5 +9,8 @@ ts_compile(
     ],
     emit = True,
     package_scopes = ["package.json"],
-    visibility = ["//tests/vitest/ancestor_scope/roots/consumer:__pkg__"],
+    visibility = [
+        "//tests/vitest/ancestor_scope/roots/consumer:__pkg__",
+        "//tests/vitest/ancestor_scope/roots/pairs:__pkg__",
+    ],
 )
