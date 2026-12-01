@@ -431,6 +431,32 @@ ts_codegen(
 	}
 }
 
+// A directory below a package whose BUILD file holds another language's rules is
+// a Bazel package whatever this run writes, so its files are no src: a label of
+// the package above cannot name them.
+func TestGenerate_AnotherLanguagesBazelPackageKeepsItsFiles(t *testing.T) {
+	g := generateAll(t, writeTree(t, map[string]string{
+		"package.json":          rootManifest,
+		"pkg/package.json":      `{"name":"pkg"}` + "\n",
+		"pkg/tsconfig.json":     includeTs,
+		"pkg/read.ts":           "export const read = 1;\n",
+		"pkg/notes.md":          "notes\n",
+		"pkg/cmd/tool/go.mod":   "module example.com/tool\n",
+		"pkg/cmd/tool/main.go":  "package main\n",
+		"pkg/cmd/tool/sub/x.go": "package sub\n",
+		"pkg/cmd/tool/BUILD.bazel": `load("@rules_go//go:def.bzl", "go_binary")
+
+go_binary(
+    name = "tool",
+    srcs = ["main.go"],
+)
+`,
+	}))
+
+	compile := mustRule(t, g.results["pkg"], "ts_compile", "pkg")
+	wantStrings(t, "ts_compile pkg srcs", compile.AttrStrings("srcs"), []string{"notes.md", "read.ts"})
+}
+
 // A program with no inputs is no package: its directory's files belong to the
 // package above, and a ts_config an earlier run wrote there is withdrawn.
 func TestGenerate_AProgramWithNoInputsIsNoPackage(t *testing.T) {

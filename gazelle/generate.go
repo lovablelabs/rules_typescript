@@ -569,12 +569,13 @@ func programCandidate(name string) bool {
 }
 
 // dataFiles is every regular file under pkg's tree no listing decides; not a
-// deeper package's, a ts_codegen's, a BUILD file, the ts_config's own src or
-// the package's editor wrapper (tsconfig.json, tsconfig.editor.json).
+// deeper package's, another language's Bazel package's, a ts_codegen's, a BUILD
+// file, the ts_config's own src or the package's editor wrapper (tsconfig.json,
+// tsconfig.editor.json).
 func (s *programStore) dataFiles(pkg string, tc *tsConfig) []string {
 	var out []string
 	for _, dir := range s.walkedDirs(pkg) {
-		if s.nearestPackage(dir) != pkg {
+		if s.nearestPackage(dir) != pkg || s.inForeignBuild(pkg, dir) {
 			continue
 		}
 		s.importFacts.enumerated(dir)
@@ -593,6 +594,27 @@ func (s *programStore) dataFiles(pkg string, tc *tsConfig) []string {
 		}
 	}
 	return out
+}
+
+// inForeignBuild is whether a directory below pkg, at or above dir, has a BUILD
+// file with a rule this language does not write. That file stays a Bazel
+// package whatever this run writes, so no label of pkg can name a file there.
+func (s *programStore) inForeignBuild(pkg, dir string) bool {
+	if s.emission == nil {
+		return false
+	}
+	for ; dir != pkg && dir != ""; dir = parentDir(dir) {
+		f := s.emission.files[dir]
+		if f == nil {
+			continue
+		}
+		for _, r := range f.Rules {
+			if _, ours := tsKinds()[canonicalRule(s.repoConfig, r).Kind()]; !ours {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // nearestPackage is the package at or above dir; "" when there is none.
