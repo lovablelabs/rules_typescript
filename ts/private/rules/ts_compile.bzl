@@ -167,8 +167,16 @@ def _runtime_file(ctx, src, rel, relocate, copies = None):
         ctx.actions.symlink(output = staged, target_file = src)
     return staged
 
-def _runtime_scope_targets(destinations, placements):
-    """The module targets of each destination; `placements` holds (projection, source short_path, runtime path) per module pair."""
+def runtime_scope_targets(destinations, placements):
+    """The module targets of each scope destination.
+
+    Args:
+        destinations: the (scope, destination) pairs to collect targets for, as dict keys.
+        placements: the placements runtime_scope_projection returns.
+
+    Returns:
+        {(scope, destination): [{"source": ..., "runtime": ...}]}, the modules in the order of placements.
+    """
     index = runtime_scope_index([scope for scope, _destination in destinations])
     targets = {}
 
@@ -197,27 +205,24 @@ def _runtime_scope_targets(destinations, placements):
             scope_targets.append({"source": "./" + short_path[source_prefix:], "runtime": "./" + placed[runtime_prefix:]})
     return targets
 
-def _runtime_scope_data(ctx, scopes, module_scopes, direct_data, dependency_data, data_sources, incoming_scopes, module_pairs, preserve_sources, canonical_links):
-    available = {file.path: file for file in direct_data + dependency_data}
-    provenance = {}
-    for source, runtime in incoming_scopes + [pair for pair in module_pairs if pair[0] in module_scopes]:
-        provenance.setdefault(runtime, {})[source] = True
-    published = {(scope, scope): True for scope in scopes if available.get(scope.path) == scope}
-    for source, runtime in data_sources.items():
-        origins = provenance.get(source, {source: True}).keys()
-        for origin in origins:
-            provenance.setdefault(runtime, {})[origin] = True
-            if origin in scopes:
-                published[(origin, runtime)] = True
-    staged = []
-    checks = []
-    replaced = {}
-    output_prefix = _bin_dir(ctx, ctx.label) + "/"
-    candidates = runtime_scope_index(list(scopes) + module_scopes)
-    destinations = {}
+def runtime_scope_projection(candidates, module_pairs, preserve_sources, available):
+    """The scope destinations the module pairs reach, and where each pair is placed.
 
-    # The modules of one source directory placed in one runtime directory reach the same destinations. A
-    # projection is (source workspace root, source directory, runtime directory, runtime separator, retained).
+    The modules of one source directory placed in one runtime directory reach the same destinations, so the
+    first module of each projection finds them for the rest. A projection is (source workspace root, source
+    directory, runtime directory, runtime separator, retained).
+
+    Args:
+        candidates: a runtime_scope_index of the scopes to place.
+        module_pairs: the (source, runtime) Files of the modules.
+        preserve_sources: whether a module published as itself keeps a scope that is not placed at its source path.
+        available: the runtime Files that are placed, by path.
+
+    Returns:
+        ({(scope, destination): True}, [(projection, source short_path, runtime path)]): the destinations in
+        the order the modules reach them, and one placement per module pair for runtime_scope_targets.
+    """
+    destinations = {}
     projected = {}
     placements = []
     for source, runtime in module_pairs:
@@ -235,11 +240,31 @@ def _runtime_scope_data(ctx, scopes, module_scopes, direct_data, dependency_data
                 destination = runtime_scope_destinations(runtime_scope_index([scope]), source, _logical_path(runtime)).get(scope)
             if destination != None:
                 destinations[(scope, destination)] = True
+    return destinations, placements
+
+def _runtime_scope_data(ctx, scopes, module_scopes, direct_data, dependency_data, data_sources, incoming_scopes, module_pairs, preserve_sources, canonical_links):
+    available = {file.path: file for file in direct_data + dependency_data}
+    provenance = {}
+    for source, runtime in incoming_scopes + [pair for pair in module_pairs if pair[0] in module_scopes]:
+        provenance.setdefault(runtime, {})[source] = True
+    published = {(scope, scope): True for scope in scopes if available.get(scope.path) == scope}
+    for source, runtime in data_sources.items():
+        origins = provenance.get(source, {source: True}).keys()
+        for origin in origins:
+            provenance.setdefault(runtime, {})[origin] = True
+            if origin in scopes:
+                published[(origin, runtime)] = True
+    staged = []
+    checks = []
+    replaced = {}
+    output_prefix = _bin_dir(ctx, ctx.label) + "/"
+    candidates = runtime_scope_index(list(scopes) + module_scopes)
+    destinations, placements = runtime_scope_projection(candidates, module_pairs, preserve_sources, available)
     placed_scopes = {scope: True for scope, _destination in destinations}
     for scope in scopes:
         if scope not in placed_scopes and scope.owner.package == ctx.label.package and scope.owner.workspace_root == ctx.label.workspace_root:
             destinations[(scope, output_prefix + _package_relative_path(scope, ctx.label.package))] = True
-    scope_targets = _runtime_scope_targets(destinations, placements)
+    scope_targets = runtime_scope_targets(destinations, placements)
     for scope, destination in destinations:
         placed = available.get(destination)
         origins = provenance.get(placed, {})
