@@ -85,22 +85,39 @@ def rlocation_path(ctx, file):
         return short_path[len("external/"):]
     return ctx.workspace_name + "/" + short_path
 
-def _path_components(path):
-    return path.split("/")
-
 def _beneath_another(paths):
     """The paths with a proper ancestor among paths.
 
-    Sorted by components, a path's subtree directly follows it, so one pass
-    against the last path not beneath another finds them.
+    The paths of one directory share their ancestors, so each directory is
+    resolved once: whether it or a directory above it is itself a path.
     """
     beneath = {}
-    current = None
-    for path in sorted(paths, key = _path_components):
-        if current != None and path.startswith(current):
+    covered = {}
+    for path in paths:
+        directory, separator, _basename = path.rpartition("/")
+        if not separator:
+            continue
+        state = covered.get(directory)
+        if state == None:
+            state = False
+            pending = []
+            current = directory
+            for _ in range(directory.count("/") + 1):
+                known = covered.get(current)
+                if known != None:
+                    state = known
+                    break
+                pending.append(current)
+                if current in paths:
+                    state = True
+                    break
+                current, above, _basename = current.rpartition("/")
+                if not above:
+                    break
+            for resolved in pending:
+                covered[resolved] = state
+        if state:
             beneath[path] = True
-        else:
-            current = path + "/"
     return beneath
 
 def _runfiles_paths(ctx, runfiles):
