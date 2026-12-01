@@ -1,7 +1,7 @@
-"""runfiles_visible_paths against the sort by path components its ancestor lookup replaced."""
+"""runfiles_visible_paths against the sort by path components it replaced, and the entries validate_runfiles_modules finds above a module."""
 
-load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load("//tools/launcher:launcher.bzl", "runfiles_visible_paths")
+load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
+load("//tools/launcher:launcher.bzl", "runfiles_visible_paths", "validate_runfiles_modules")
 
 _WORKSPACE = "_main"
 
@@ -87,5 +87,59 @@ def _runfiles_visible_paths_test(ctx):
 
 runfiles_visible_paths_test = unittest.make(_runfiles_visible_paths_test)
 
+# A module beneath a runfiles entry has no File of its own. Each case names the entry the check has to find.
+_OPAQUE_ENTRIES = {
+    # The entry is the first component of the module's path, the last directory the walk up reaches.
+    "top_directory": struct(
+        visible = ["dep"],
+        demanded = ["dep/lib/x.js"],
+        names = "at 'dep/lib/x.js' beneath opaque runtime entry 'dep'",
+    ),
+    # The directory above the entry was found clear for an earlier module.
+    "beside_clear_directory": struct(
+        visible = ["app/lib/a.js", "app/tree"],
+        demanded = ["app/lib/a.js", "app/tree/b.js"],
+        names = "at 'app/tree/b.js' beneath opaque runtime entry 'app/tree'",
+    ),
+}
+
+def _opaque_entry_subject_impl(ctx):
+    case = _OPAQUE_ENTRIES[ctx.attr.case]
+    files = {path: struct(short_path = path, path = path) for path in case.visible + case.demanded}
+    validate_runfiles_modules(
+        ctx,
+        {path: files[path] for path in case.visible},
+        [(path, files[path]) for path in case.demanded],
+        "ts_test",
+    )
+    return []
+
+_opaque_entry_subject = rule(
+    implementation = _opaque_entry_subject_impl,
+    attrs = {"case": attr.string(values = _OPAQUE_ENTRIES.keys())},
+)
+
+def _opaque_entry_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    asserts.expect_failure(env, _OPAQUE_ENTRIES[ctx.attr.case].names)
+    return analysistest.end(env)
+
+_opaque_entry_test = analysistest.make(
+    _opaque_entry_test_impl,
+    expect_failure = True,
+    attrs = {"case": attr.string(values = _OPAQUE_ENTRIES.keys())},
+)
+
 def runfiles_paths_test_suite(name):
     unittest.suite(name, runfiles_visible_paths_test)
+    for case in _OPAQUE_ENTRIES:
+        _opaque_entry_subject(
+            name = "{}_{}_subject".format(name, case),
+            case = case,
+            tags = ["manual"],
+        )
+        _opaque_entry_test(
+            name = "{}_{}_test".format(name, case),
+            case = case,
+            target_under_test = ":{}_{}_subject".format(name, case),
+        )
