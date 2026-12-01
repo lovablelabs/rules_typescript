@@ -382,10 +382,30 @@ def runtime_scope_index(scopes):
     by_directory = {}
     for scope in scopes:
         by_directory.setdefault((scope.owner.workspace_root, scope.short_path.rpartition("/")[0]), {})[scope] = True
-    return struct(scopes = by_directory, ancestors = {})
+
+    # A lone scope directory is above a directory or it is not, which a prefix answers without a walk.
+    only = None
+    if len(by_directory) == 1:
+        (workspace_root, directory), found = by_directory.items()[0]
+        only = struct(
+            workspace_root = workspace_root,
+            directory = directory,
+            prefix = directory + "/",
+            ancestors = [(directory.count("/") + 1 if directory else 0, found)],
+        )
+    return struct(scopes = by_directory, ancestors = {}, only = only)
+
+_NO_ANCESTORS = []
 
 def runtime_scope_ancestors(index, workspace_root, directory):
     """(directory depth, scopes) for each scope directory at or above directory, nearest first."""
+    only = index.only
+    if only != None:
+        if workspace_root == only.workspace_root and (not only.directory or directory == only.directory or directory.startswith(only.prefix)):
+            return only.ancestors
+        return _NO_ANCESTORS
+    if not index.scopes:
+        return _NO_ANCESTORS
     found = index.ancestors.get((workspace_root, directory))
     if found != None:
         return found

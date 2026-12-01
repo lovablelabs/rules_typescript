@@ -55,7 +55,9 @@ def _runtime_scope_destinations_test(ctx):
         _file("../other/h.ts", "external/other"),
     ]
     runtimes = ["bin/x.js", "x.js", "bin/out/app/lib/deep/c.js", "a/b/c/d/e/f.js"]
-    for subset in [scopes, scopes[1:3], scopes[3:], [scopes[2], scopes[1]], []]:
+
+    # A subset in one directory, or with one scope, is answered without the ancestor walk.
+    for subset in [scopes, scopes[1:3], scopes[3:], [scopes[2], scopes[1]], [], scopes[2:4]] + [[scope] for scope in scopes]:
         index = runtime_scope_index(subset)
         for source in sources:
             for runtime in runtimes:
