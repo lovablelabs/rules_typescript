@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"reflect"
@@ -34,7 +35,8 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv("TMPDIR", tmp); err != nil {
 		log.Fatal(err)
 	}
-	if err := privateRunfiles(tmp); err != nil {
+	dir, err := privateRunfiles(tmp)
+	if err != nil {
 		log.Fatal(err)
 	}
 	// Each binary marks itself; a test that reads its record in process must agree on the lines.
@@ -45,19 +47,37 @@ func TestMain(m *testing.M) {
 			}
 		}
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
 }
 
 // RE stages runfiles as hard links into a cache that concurrent actions link too, moving
 // their ctime mid-test; private copies have a stable stat. A re-executed test inherits them.
-func privateRunfiles(tmp string) error {
+// The copies go under TEST_TMPDIR when Bazel sets it, so Bazel removes them even after a timeout.
+func privateRunfiles(tmp string) (string, error) {
 	if os.Getenv("TS_GAZELLE") == "" || filepath.IsAbs(os.Getenv("TS_GAZELLE")) || tsgoRlocationpath == "" {
-		return nil
+		return "", nil
+	}
+	if testTmpdir := os.Getenv("TEST_TMPDIR"); testTmpdir != "" {
+		resolved, err := filepath.EvalSymlinks(testTmpdir)
+		if err != nil {
+			return "", err
+		}
+		tmp = resolved
 	}
 	dir, err := os.MkdirTemp(tmp, "runfiles")
 	if err != nil {
-		return err
+		return "", err
 	}
+	if err := copyRunfiles(dir); err != nil {
+		os.RemoveAll(dir)
+		return "", err
+	}
+	return dir, nil
+}
+
+func copyRunfiles(dir string) error {
 	for _, env := range []string{"TS_GAZELLE", "PROTO_GAZELLE"} {
 		binary, err := runfiles.Rlocation(os.Getenv(env))
 		if err != nil {
@@ -105,6 +125,98 @@ func copyFile(from, to string) error {
 		return err
 	}
 	return os.WriteFile(to, data, info.Mode().Perm())
+}
+
+// The rlocationpaths Bazel passes, read before TestMain makes them absolute.
+var tsGazelleRlocation, protoGazelleRlocation = os.Getenv("TS_GAZELLE"), os.Getenv("PROTO_GAZELLE")
+
+func TestMain_PrivateRunfilesLeaveNothingInTMPDIR(t *testing.T) {
+	switch os.Getenv("RULES_TYPESCRIPT_RUNFILES_CHILD") {
+	case "pass", "pass under a symlinked TEST_TMPDIR":
+		fmt.Println("TS_GAZELLE=" + os.Getenv("TS_GAZELLE"))
+		return
+	case "fail":
+		fmt.Println("TS_GAZELLE=" + os.Getenv("TS_GAZELLE"))
+		t.Fatal("the child fails on purpose")
+	case "killed":
+		// Like a Bazel timeout's kill: no deferred cleanup runs.
+		fmt.Println("TS_GAZELLE=" + os.Getenv("TS_GAZELLE"))
+		os.Exit(3)
+	}
+	if tsGazelleRlocation == "" || filepath.IsAbs(tsGazelleRlocation) || tsgoRlocationpath == "" {
+		t.Skip("no Bazel runfiles to copy")
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		mode       string
+		tsGazelle  string
+		testTmpdir string
+		fails      bool
+	}{
+		{"pass", tsGazelleRlocation, "", false},
+		{"fail", tsGazelleRlocation, "", true},
+		{"killed", tsGazelleRlocation, "real", true},
+		// TestMain notes the resolved binary, so a symlinked TEST_TMPDIR must resolve too.
+		{"pass under a symlinked TEST_TMPDIR", tsGazelleRlocation, "symlink", false},
+		{"copy failing", "_main/no/such/gazelle", "", true},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			tmpdir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			testTmpdir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var env []string
+			for _, kv := range os.Environ() {
+				switch strings.SplitN(kv, "=", 2)[0] {
+				case "TS_GAZELLE", "PROTO_GAZELLE", "TMPDIR", "TEST_TMPDIR":
+				default:
+					env = append(env, kv)
+				}
+			}
+			env = append(env, "TS_GAZELLE="+tc.tsGazelle, "PROTO_GAZELLE="+protoGazelleRlocation, "TMPDIR="+tmpdir,
+				"RULES_TYPESCRIPT_RUNFILES_CHILD="+tc.mode, "TEST_TOTAL_SHARDS=1", "GO_TEST_WRAP=0")
+			copiedUnder := tmpdir
+			switch tc.testTmpdir {
+			case "real":
+				env = append(env, "TEST_TMPDIR="+testTmpdir)
+				copiedUnder = testTmpdir
+			case "symlink":
+				link := filepath.Join(t.TempDir(), "test_tmpdir")
+				if err := os.Symlink(testTmpdir, link); err != nil {
+					t.Fatal(err)
+				}
+				env = append(env, "TEST_TMPDIR="+link)
+				copiedUnder = testTmpdir
+			}
+			cmd := exec.Command(binary, "-test.run=^TestMain_PrivateRunfilesLeaveNothingInTMPDIR$")
+			cmd.Env = env
+			out, err := cmd.CombinedOutput()
+			if (err != nil) != tc.fails {
+				t.Fatalf("exit: %v, want failure %v:\n%s", err, tc.fails, out)
+			}
+			// Without a copy the check below proves nothing.
+			if tc.tsGazelle == tsGazelleRlocation && !strings.Contains(string(out), "TS_GAZELLE="+copiedUnder+string(filepath.Separator)+"runfiles") {
+				t.Fatalf("the child used no private copy under %s:\n%s", copiedUnder, out)
+			}
+			if tc.tsGazelle != tsGazelleRlocation && !strings.Contains(string(out), tc.tsGazelle) {
+				t.Fatalf("the child failed before the copy of %s:\n%s", tc.tsGazelle, out)
+			}
+			left, err := filepath.Glob(filepath.Join(tmpdir, "runfiles*"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(left) > 0 {
+				t.Fatalf("the child left %v in TMPDIR", left)
+			}
+		})
+	}
 }
 
 // Under Bazel the toolchain's tsgo is in the runfiles; a plain go test sets

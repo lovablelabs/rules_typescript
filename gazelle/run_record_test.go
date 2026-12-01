@@ -329,7 +329,13 @@ func TestRunRecord_AnotherHardLinkToTheToolsStillReplays(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Link(resolved, filepath.Join(t.TempDir(), fmt.Sprint(i))); err != nil {
+		// Beside the tool: TestMain's private copy may be on another device than t.TempDir.
+		links, err := os.MkdirTemp(filepath.Dir(resolved), "links")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(links) })
+		if err := os.Link(resolved, filepath.Join(links, fmt.Sprint(i))); err != nil {
 			t.Fatal(err)
 		}
 	}
