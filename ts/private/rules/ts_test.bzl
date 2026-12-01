@@ -286,9 +286,17 @@ def _ancestor_scope_links(ctx, runfiles, owners, links, scoped_modules, visible_
     namespace = workspace + (ctx.label.package + "/" if ctx.label.package else "")
     placed = {}
     index = runtime_scope_index(scopes)
+
+    # A placement reads the module's two directories alone, so their first module places the scope for the rest.
+    placements = {}
     for (path, runtime), sources in scoped_modules.items():
-        module_dir = path.split("/")[:-1]
+        runtime_directory = path.rpartition("/")[:2]
         for source in sources:
+            placement = (source.owner.workspace_root, source.short_path.rpartition("/")[:2], runtime_directory)
+            if placement in placements:
+                continue
+            placements[placement] = True
+            module_dir = path.split("/")[:-1]
             for scope, destination in runtime_scope_destinations(index, source, path).items():
                 runtimes = published.get(scope, {}).keys()
                 if destination == None or len(runtimes) != 1 or not destination.startswith(workspace):
