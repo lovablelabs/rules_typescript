@@ -3,32 +3,35 @@
 `AGENTS.md` holds this repository's rules, and `CLAUDE.md` imports it. This
 file says how a review weighs them and what it leaves alone. It adds no rule.
 
-## What Important means here
+## Severity
 
-These are build rules. A mistake in them surfaces in a consumer's build, far
-from the change. Reserve Important for a finding that makes a build or a test
-wrong, or lets a wrong one pass, and for a break of a rule under "Rules" or
-"Anti-Patterns" in `AGENTS.md`. Naming, comment wording and suggestions to
-restructure are Nit at most.
+A review's own judgement of severity stands, with two changes:
+
+- A break of a rule under "Rules" or "Anti-Patterns" in `AGENTS.md` is
+  Important. These are build rules, and a mistake in them surfaces in a
+  consumer's build, far from the change.
+- A remark on naming or on a comment's wording, and a suggestion to
+  restructure code that is correct, are Nit at most.
 
 ## Always check
 
 - New behaviour has a test that asserts it, and no test is deleted or tagged
   `manual` for the change to pass.
-- The pull request adds a fragment to `changelog.d/`, unless it only bumps a
-  dependency. A breaking change's fragment is under `### Breaking — <area>`
-  and states the edit a consumer has to make.
+- The pull request adds a fragment to `changelog.d/`. The one exception is a
+  dependency bump that changes nothing for a consumer. A breaking change's
+  fragment is under `### Breaking — <area>` and states the edit a consumer has
+  to make, and a bump that raises a compatibility floor is a breaking change.
 - A change to a rule attribute, a provider or a Gazelle directive updates its
   page under `docs/` in the same pull request.
 
 ## Do not report
 
-- What CI already fails on: `buildifier` and `gofmt` formatting, `go vet`, the
-  docs build, and the checks under `tools/ci/`.
-- Lockfiles: `pnpm-lock.yaml`, `package-lock.json`, `go.sum` and `Cargo.lock`.
-- The source files of fixtures under `tests/`, `e2e/` and `examples/`. Many
-  are wrong on purpose, so that a rule fails on them. Review the BUILD files
-  there and what the tests assert.
+- What `.github/workflows/ci.yml` already fails a pull request on:
+  `buildifier` and `gofmt` formatting, `go vet`, the docs build, and the
+  checks it runs from `tools/ci/`.
+- A fixture source under `tests/` that is wrong on purpose, so that a rule
+  fails on it. Report one only when the test over it does not expect the
+  failure.
 
 ## Evidence
 
