@@ -77,6 +77,10 @@ def _lints_impl(ctx):
             asserts.true(env, "-copy=" + path in argv, path + " retains module resolution inside the program")
         asserts.true(env, any([path.endswith("/node_modules/oxlint") for path in inputs]), "config npm imports are declared")
         asserts.true(env, any([arg.startswith("-node_modules=") for arg in argv]), "config importer reaches dependency-free programs")
+        runtime_links = [arg[len("-runtime_link="):] for arg in argv if arg.startswith("-runtime_link=")]
+        asserts.true(env, any([link.endswith("/tests/npm/node_modules/oxlint") for link in runtime_links]), "the config's importer links are laid over the program's type views")
+        asserts.true(env, all([link in [f.path for f in action.inputs.to_list()] for link in runtime_links]), "each runtime link is an input")
+        asserts.false(env, any([arg.endswith("/tests/npm/node_modules") and arg.startswith("-inherit_node_modules=") for arg in argv]), "the config's importer is not inherited over the program's twin")
         tools = [f for f in action.inputs.to_list() if f.basename == "auxiliary_tool"]
         asserts.equals(env, 1, len(tools), "auxiliary executable is an action input")
         if tools:

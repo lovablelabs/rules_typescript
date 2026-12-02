@@ -32,6 +32,7 @@ flags in `.bazelrc`. Every compiler option is the tsconfig's.
 | `tsconfig` | `label` | `None` | The project's own `tsconfig.json`, or a [`ts_config`](#ts_config) target: where every compiler option comes from. See [Where compiler options come from](#where-compiler-options-come-from) |
 | `node_modules` | `label` | `None` | The `node_modules` target of the nearest lockfile importer at or above the package: the chain a direct npm dep resolves along. Required when the closure holds an npm package; Gazelle writes it. See [The node_modules Chain](#the-node_modules-chain) |
 | `source_node_modules` | `label_list` | `[]` | Importer chains for retained sources, searched alongside `node_modules` for declared store Files. Nearest links and their types companions keep their original importer paths. |
+| `type_views` | `bool` | `True` | Stage each npm package's type view in this program's type actions. `False` stages the trees. See [Type Views](node-modules.md#type-views) |
 
 Emission settings otherwise use build flags, one value for every target-configuration build; tools built for the exec configuration use the defaults below:
 
@@ -41,6 +42,7 @@ Emission settings otherwise use build flags, one value for every target-configur
 | `--//ts:source_map` | `bool` | `True` | Emit a `.js.map` next to every `.js`. See [Source and declaration maps](#source-and-declaration-maps) |
 | `--//ts:declaration_map` | `bool` | `False` | Emit a `.d.ts.map` next to every declaration. See [Source and declaration maps](#source-and-declaration-maps) |
 | `--//ts:lib_check` | `bool` | `False` | Turn `skipLibCheck` off for every target-configuration target. See [Finding a broken declaration](#finding-a-broken-declaration) |
+| `--//ts:type_views` | `bool` | `True` | `False` stages npm trees in every program's type actions, as `type_views = False` does for one. See [Type Views](node-modules.md#type-views) |
 | `--//ts:checkers` | `int` | `0` | The threads tsgo checks with: `--checkers N` on TsgoCheck and TsgoDeclare, and `cpu:N` on each so Bazel schedules it as N cpus. `0` leaves tsgo's own count, the four the checkout's `tsc -p` runs with. |
 | `--//ts:lint` | `label` | `@lint_config//:lint` | The `lint_config` every target runs as its `TsLint` validation: the one the root module's `ts.lint()` writes. `//ts:no_lint` names no binary, so no target lints. See [Lint](../guides/lint.md) |
 

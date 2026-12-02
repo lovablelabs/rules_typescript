@@ -20,6 +20,7 @@ LintConfigInfo = provider(
         "tool_env": "dict of environment name to FilesToRunProvider: auxiliary executables.",
         "data": "depset of File: declared config imports, plugins and ignore files.",
         "importers": "list of string: importer directories declared in data, root last.",
+        "links": "list of File: the importer links declared in data, which the config loads at run time.",
         "args": "list of string: linter arguments; {tsconfig} names the action config.",
         "fail_on_warnings": "bool: --max-warnings=0 is passed.",
     },
@@ -46,6 +47,7 @@ def _lint_config_impl(ctx):
         config = ctx.file.config,
         data = depset(ctx.files.data + links, transitive = stores),
         importers = importers.keys(),
+        links = links,
         args = ctx.attr.args,
         fail_on_warnings = ctx.attr.fail_on_warnings,
     )]
@@ -117,14 +119,19 @@ lint_config_repo = repository_rule(
           "configured.",
 )
 
-def lint_action(ctx, lint, srcs, tsconfig, inputs, chain, dep_dts, npm_files, importers, overlays, manifests, generated_srcs = [], inherited_importers = []):
-    """Registers TsLint in the same program layout as tsgo's validation."""
+def lint_action(ctx, lint, srcs, tsconfig, inputs, chain, dep_dts, npm_files, importers, overlays, manifests, generated_srcs = [], inherited_importers = [], views = False):
+    """Registers TsLint in the same program layout as tsgo's validation.
+
+    With `views`, the program reads type views and each link the config's
+    data declares is laid over its importer's entry, its tree in place of
+    the view, so the config's imports run under Node.
+    """
     stamp = ctx.actions.declare_file("{}.tslint".format(ctx.label.name))
     config_files = [lint.config] if lint.config else []
     own_importers = importers or lint.importers
     inherited = {
         directory: True
-        for directory in inherited_importers + lint.importers
+        for directory in inherited_importers + ([] if views else lint.importers)
         if directory not in own_importers
     }
     args = program_args(
@@ -140,6 +147,8 @@ def lint_action(ctx, lint, srcs, tsconfig, inputs, chain, dep_dts, npm_files, im
         inherited.keys(),
     )
     args.add_all(depset(config_files, transitive = [lint.data]), map_each = source_path, format_each = "-copy=%s", expand_directories = False)
+    if views:
+        args.add_all(lint.links, format_each = "-runtime_link=%s")
     if tsconfig:
         args.add(tsconfig, format = "-discover-tsconfig=%s")
     for name, tool in lint.tool_env.items():
