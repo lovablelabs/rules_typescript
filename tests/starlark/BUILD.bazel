@@ -1,9 +1,15 @@
 load(":helpers_tests.bzl", "helpers_test_suite")
+load(":npm_lookup_tests.bzl", "npm_lookup_test_suite")
+load(":runfiles_paths_tests.bzl", "runfiles_paths_test_suite")
 load(":runtime_scope_tests.bzl", "runtime_scope_test_suite")
 
 # Starlark-level tests for the npm repository-generation helpers: naming,
 # snapshot identity, version comparison and cycle breaking. The lockfile-text
 # parsers are covered separately by //tests/npm:parser_tests.
 helpers_test_suite(name = "helpers_tests")
+
+npm_lookup_test_suite(name = "npm_lookup_tests")
+
+runfiles_paths_test_suite(name = "runfiles_paths_tests")
 
 runtime_scope_test_suite(name = "runtime_scope_tests")

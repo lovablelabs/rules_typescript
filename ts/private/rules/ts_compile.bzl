@@ -167,26 +167,80 @@ def _runtime_file(ctx, src, rel, relocate, copies = None):
         ctx.actions.symlink(output = staged, target_file = src)
     return staged
 
-def _runtime_scope_targets(destinations, module_pairs):
+def runtime_scope_targets(destinations, placements):
+    """The module targets of each scope destination.
+
+    Args:
+        destinations: the (scope, destination) pairs to collect targets for, as dict keys.
+        placements: the placements runtime_scope_projection returns.
+
+    Returns:
+        {(scope, destination): [{"source": ..., "runtime": ...}]}, the modules in the order of placements.
+    """
     index = runtime_scope_index([scope for scope, _destination in destinations])
     targets = {}
+
+    # The modules of one projection share their scopes' target lists and prefix lengths.
+    projected = {}
+    for projection, short_path, placed in placements:
+        scoped = projected.get(projection)
+        if scoped == None:
+            scoped = []
+            projected[projection] = scoped
+            workspace_root, directory, _runtime_directory, _runtime_separator, _retained = projection
+            source_depth = directory.count("/") + 1 if directory else 0
+            runtime_dir = placed.split("/")[:-1]
+            for depth, scopes in runtime_scope_ancestors(index, workspace_root, directory):
+                distance = source_depth - depth
+                if distance > len(runtime_dir):
+                    continue
+                for scope in scopes:
+                    destination = "/".join(runtime_dir[:len(runtime_dir) - distance] + [scope.basename])
+                    if (scope, destination) not in destinations:
+                        continue
+                    source_prefix = scope.short_path[:-len(scope.basename)]
+                    runtime_prefix = destination[:-len(scope.basename)]
+                    scoped.append((targets.setdefault((scope, destination), []), len(source_prefix), len(runtime_prefix)))
+        for scope_targets, source_prefix, runtime_prefix in scoped:
+            scope_targets.append({"source": "./" + short_path[source_prefix:], "runtime": "./" + placed[runtime_prefix:]})
+    return targets
+
+def runtime_scope_projection(candidates, module_pairs, preserve_sources, available):
+    """The scope destinations the module pairs reach, and where each pair is placed.
+
+    The modules of one source directory placed in one runtime directory reach the same destinations, so the
+    first module of each projection finds them for the rest. A projection is (source workspace root, source
+    directory, runtime directory, runtime separator, retained).
+
+    Args:
+        candidates: a runtime_scope_index of the scopes to place.
+        module_pairs: the (source, runtime) Files of the modules.
+        preserve_sources: whether a module published as itself keeps a scope that is not placed at its source path.
+        available: the runtime Files that are placed, by path.
+
+    Returns:
+        ({(scope, destination): True}, [(projection, source short_path, runtime path)]): the destinations in
+        the order the modules reach them, and one placement per module pair for runtime_scope_targets.
+    """
+    destinations = {}
+    projected = {}
+    placements = []
     for source, runtime in module_pairs:
         placed = runtime.path
-        directory = source.short_path.rpartition("/")[0]
-        source_depth = directory.count("/") + 1 if directory else 0
-        runtime_dir = placed.split("/")[:-1]
-        for depth, scopes in runtime_scope_ancestors(index, source.owner.workspace_root, directory):
-            distance = source_depth - depth
-            if distance > len(runtime_dir):
-                continue
-            for scope in scopes:
-                destination = "/".join(runtime_dir[:len(runtime_dir) - distance] + [scope.basename])
-                if (scope, destination) not in destinations:
-                    continue
-                source_prefix = scope.short_path[:-len(scope.basename)]
-                runtime_prefix = destination[:-len(scope.basename)]
-                targets.setdefault((scope, destination), []).append({"source": "./" + source.short_path[len(source_prefix):], "runtime": "./" + placed[len(runtime_prefix):]})
-    return targets
+        short_path = source.short_path
+        retained = preserve_sources and runtime == source
+        runtime_directory, runtime_separator, _basename = placed.rpartition("/")
+        projection = (source.owner.workspace_root, short_path.rpartition("/")[0], runtime_directory, runtime_separator, retained)
+        placements.append((projection, short_path, placed))
+        if projection in projected:
+            continue
+        projected[projection] = True
+        for scope, destination in runtime_scope_destinations(candidates, source, placed).items():
+            if retained and destination not in available:
+                destination = runtime_scope_destinations(runtime_scope_index([scope]), source, _logical_path(runtime)).get(scope)
+            if destination != None:
+                destinations[(scope, destination)] = True
+    return destinations, placements
 
 def _runtime_scope_data(ctx, scopes, module_scopes, direct_data, dependency_data, data_sources, incoming_scopes, module_pairs, preserve_sources, canonical_links):
     available = {file.path: file for file in direct_data + dependency_data}
@@ -205,18 +259,12 @@ def _runtime_scope_data(ctx, scopes, module_scopes, direct_data, dependency_data
     replaced = {}
     output_prefix = _bin_dir(ctx, ctx.label) + "/"
     candidates = runtime_scope_index(list(scopes) + module_scopes)
-    destinations = {}
-    for source, runtime in module_pairs:
-        for scope, destination in runtime_scope_destinations(candidates, source, runtime.path).items():
-            if preserve_sources and runtime == source and destination not in available:
-                destination = runtime_scope_destinations(runtime_scope_index([scope]), source, _logical_path(runtime)).get(scope)
-            if destination != None:
-                destinations[(scope, destination)] = True
+    destinations, placements = runtime_scope_projection(candidates, module_pairs, preserve_sources, available)
     placed_scopes = {scope: True for scope, _destination in destinations}
     for scope in scopes:
         if scope not in placed_scopes and scope.owner.package == ctx.label.package and scope.owner.workspace_root == ctx.label.workspace_root:
             destinations[(scope, output_prefix + _package_relative_path(scope, ctx.label.package))] = True
-    scope_targets = _runtime_scope_targets(destinations, module_pairs)
+    scope_targets = runtime_scope_targets(destinations, placements)
     for scope, destination in destinations:
         placed = available.get(destination)
         origins = provenance.get(placed, {})
@@ -307,7 +355,8 @@ def _declaration_path_arg(pair):
     return _module_path(pair[0], pair[1])
 
 def _program_layout(package, sources, declarations, dependency_pairs, assets, emit):
-    dependency_moved = any([_module_path(source, output) != _logical_path(output) for source, output in dependency_pairs])
+    # A File published as itself sits at its own logical path, so only the other pairs can show a move.
+    dependency_moved = any([_module_path(source, output) != _logical_path(output) for source, output in dependency_pairs if source != output])
     root = _common_root(package, [_logical_path(source) for source in sources]) if emit or dependency_moved else package
     moved = root != package or dependency_moved
     if moved:

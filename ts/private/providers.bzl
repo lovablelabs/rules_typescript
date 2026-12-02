@@ -386,13 +386,41 @@ Mode 2 — Generated config (use_generated_config = True):
 )
 
 def runtime_scope_index(scopes):
+    """Indexes package scopes by the directory that holds them.
+
+    Args:
+        scopes: the scope Files.
+
+    Returns:
+        A struct for runtime_scope_ancestors to look scopes up in.
+    """
     by_directory = {}
     for scope in scopes:
         by_directory.setdefault((scope.owner.workspace_root, scope.short_path.rpartition("/")[0]), {})[scope] = True
-    return struct(scopes = by_directory, ancestors = {})
+
+    # A lone scope directory is above a directory or it is not, which a prefix answers without a walk.
+    only = None
+    if len(by_directory) == 1:
+        (workspace_root, directory), found = by_directory.items()[0]
+        only = struct(
+            workspace_root = workspace_root,
+            directory = directory,
+            prefix = directory + "/",
+            ancestors = [(directory.count("/") + 1 if directory else 0, found)],
+        )
+    return struct(scopes = by_directory, ancestors = {}, only = only)
+
+_NO_ANCESTORS = []
 
 def runtime_scope_ancestors(index, workspace_root, directory):
-    """(directory depth, scopes) for each scope directory at or above directory, nearest first."""
+    """(directory depth, scopes) for each scope directory at or above directory, nearest first; a shared list, not to be changed."""
+    only = index.only
+    if only != None:
+        if workspace_root == only.workspace_root and (not only.directory or directory == only.directory or directory.startswith(only.prefix)):
+            return only.ancestors
+        return _NO_ANCESTORS
+    if not index.scopes:
+        return _NO_ANCESTORS
     found = index.ancestors.get((workspace_root, directory))
     if found != None:
         return found
@@ -506,7 +534,16 @@ def require_runtime_scopes(consumer, info, requirement, runtime_path = None, run
             scopes[source] = True
             provenance.setdefault(runtime, {})[source] = True
     index = runtime_scope_index(scopes)
+
+    # A placement is (source workspace root, source directory, runtime directory, runtime separator). Each check
+    # below reads those alone, so the first module of a placement answers for the rest.
+    checked = {}
     for source, runtime, path in selected:
+        runtime_directory, runtime_separator, _basename = path.rpartition("/")
+        placement = (source.owner.workspace_root, source.short_path.rpartition("/")[0], runtime_directory, runtime_separator)
+        if placement in checked:
+            continue
+        checked[placement] = True
         runtime_dir = path.split("/")[:-1]
         destinations = runtime_scope_destinations(index, source, path)
         nearest = None

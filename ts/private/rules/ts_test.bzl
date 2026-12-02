@@ -89,7 +89,7 @@ def _chain(ctx, program):
         npm_files = program.npm_files,
     )
 
-def _runtime_demands(ctx, program_inputs, test, owners, links, runtime_data, program_outputs, launched, package_sources, execution_paths, runtime_path, stage, canonical_links):
+def _runtime_demands(ctx, program_inputs, test, owners, links, runtime_data, program_outputs, launched, package_sources, execution_paths, stage, canonical_links):
     # Runtime source sets also carry npm stores; only first-party owners identify their module members.
     javascript = {canonical_runtime_file(file, links): True for file in test.transitive_js.to_list()}
     modules = {canonical_runtime_file(file, links): True for file in program_inputs.values()} | javascript
@@ -119,32 +119,39 @@ def _runtime_demands(ctx, program_inputs, test, owners, links, runtime_data, pro
     })
 
     # Runner links replace omitted Files (ES twins, for example); ordinary Files still take precedence.
-    ordinary = {file: True for file in depset(
+    # The runfiles path of each ordinary File is built here, for every pass below to read.
+    ordinary = {file: rlocation_path(ctx, file) for file in depset(
         program_outputs + launched.files,
         transitive = [launched.transitive_files] + package_sources,
     ).to_list()}
-    ordinary_paths = {rlocation_path(ctx, file): True for file in ordinary}
+    ordinary_paths = {path: True for path in ordinary.values()}
     demanded = []
     published = dict(modules)
     selected_modules = {}
+    module_paths = {}
     replacements = getattr(launched, "replacements", {})
     for file in modules:
-        link = runfiles_link_path(file)
-        expected = replacements.get(file, file if file in ordinary else launched.symlinks.get(link, file))
-        demanded.append((rlocation_path(ctx, file), expected))
+        path = ordinary.get(file)
+        if path == None:
+            path = rlocation_path(ctx, file)
+            expected = replacements.get(file, launched.symlinks.get(runfiles_link_path(file), file))
+        else:
+            expected = replacements.get(file, file)
+        demanded.append((path, expected))
         selected_modules[file] = expected
+        module_paths[file] = (path, expected)
         published[expected] = True
         if file in scope_files and not expected.is_directory:
             scope_files[expected] = True
             if expected != file:
                 module_sources.setdefault(expected, {}).update(module_sources.get(file, {}))
-            scoped_modules[(runtime_path(file), expected)] = tuple(module_sources.get(file, {}))
+            scoped_modules[(path, expected)] = tuple(module_sources.get(file, {}))
     demanded.extend([
-        (rlocation_path(ctx, file), file)
-        for file in ordinary
+        (path, file)
+        for file, path in ordinary.items()
         if file in published and file not in modules
     ])
-    runtime_modules = {rlocation_path(ctx, file): True for file, selected in selected_modules.items() if not selected.is_directory}
+    runtime_modules = {path: True for path, selected in module_paths.values() if not selected.is_directory}
     canonical_files = {file: True for file in selected_modules.values()} | {file: True for _path, file in execution_paths}
     for original, replacement in replacements.items():
         link = runfiles_link_path(original)
@@ -185,11 +192,10 @@ def _runtime_demands(ctx, program_inputs, test, owners, links, runtime_data, pro
         if file in scope_files and not file.is_directory
     })
     demanded.extend([
-        (rlocation_path(ctx, file), file)
-        for file in ordinary
-        if rlocation_path(ctx, file) in stage
+        (path, file)
+        for file, path in ordinary.items()
+        if path in stage
     ])
-    module_paths = {file: (rlocation_path(ctx, file), selected) for file, selected in selected_modules.items()}
     return demanded, runtime_modules, scoped_modules, ordinary, module_paths
 
 def _config_npm_runfiles(ctx):
@@ -286,9 +292,19 @@ def _ancestor_scope_links(ctx, runfiles, owners, links, scoped_modules, visible_
     namespace = workspace + (ctx.label.package + "/" if ctx.label.package else "")
     placed = {}
     index = runtime_scope_index(scopes)
+
+    # A placement is (source workspace root, source directory, runtime directory, runtime separator). What it
+    # places depends on those alone, so its first module places the scope for the rest and is the module a
+    # failure names.
+    handled = {}
     for (path, runtime), sources in scoped_modules.items():
-        module_dir = path.split("/")[:-1]
+        runtime_directory, runtime_separator, _basename = path.rpartition("/")
         for source in sources:
+            placement = (source.owner.workspace_root, source.short_path.rpartition("/")[0], runtime_directory, runtime_separator)
+            if placement in handled:
+                continue
+            handled[placement] = True
+            module_dir = path.split("/")[:-1]
             for scope, destination in runtime_scope_destinations(index, source, path).items():
                 runtimes = published.get(scope, {}).keys()
                 if destination == None or len(runtimes) != 1 or not destination.startswith(workspace):
@@ -462,7 +478,6 @@ def _ts_test_impl(ctx):
         launched,
         package_sources,
         [(runtime_path(file), replacements.get(file, file)) for file in entry_points],
-        runtime_path,
         stage,
         canonical_links,
     )
@@ -470,7 +485,7 @@ def _ts_test_impl(ctx):
     section = dict(launched.section)
     context_inputs = []
     if launched.mode in ["node", "node_test", "vitest"]:
-        available = {rlocation_path(ctx, file): file for file in ordinary} | dict(demanded)
+        available = {path: file for file, path in ordinary.items()} | dict(demanded)
         contexts, binding_sets, context_inputs = runtime_npm_contexts(ctx, struct(owners = owner_sets), module_paths, available, links)
         if contexts:
             section["npm_contexts"] = contexts
@@ -526,7 +541,14 @@ def _ts_test_impl(ctx):
                       "Did you mean to remove the conflicting data or runfiles entry?").format(ctx.label, source))
             staged[stage[source]] = file
             staged_demands.append((stage[source], file))
+
+        # A module's nearest scope is its directory's, so the first module of each directory answers for the rest.
+        compared = {}
         for path, _file in scoped_modules:
+            placement = path.rpartition("/")[:2]
+            if placement in compared:
+                continue
+            compared[placement] = True
             before = _nearest_scope(visible, path)
             after = _nearest_scope(staged, path)
             if before != after:
