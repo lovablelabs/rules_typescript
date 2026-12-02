@@ -252,8 +252,7 @@ tree's walk meets theirs.
 `NpmStoreInfo.view`, `view_links` and `view_transitive`,
 `NpmLinkInfo.view_link`, `NpmHoistInfo.view_members` and
 `TsInfo.npm_view_files` carry the twins. The type actions of `ts_compile` and
-`ts_test` (TsEmit, TsgoCheck, TsgoDeclare, and TsLint unless the lint
-configuration's `data` names a `node_modules`) stage `npm_view_files` in place of
+`ts_test` (TsEmit, TsgoCheck, TsgoDeclare and TsLint) stage `npm_view_files` in place of
 `npm_files` and name the importers' twins, which tsaction lays at the
 importers' `node_modules`; the ownership manifest names the views. The
 written tsconfig sits in the output tree, and TypeScript resolves its `types`
@@ -262,13 +261,18 @@ tree as real directories down to each importer's `node_modules`, linked to
 its twin, and every other entry linked as before. A source outside every
 importer's package walks up past the program root on the full layout, into
 the chain's `node_modules` in the output tree; on views the root importer's
-twin in the program root holds the chain behind its own names. A TsLint
-whose configuration loads packages from its `data`'s `node_modules` under
-Node, runtime actions, tests, bundles, the dev server, codegen and the editor
-project read the trees. Sharing one input root lets a worker reuse a
-target's TsgoCheck tree for its TsLint. A
-program with a first-party dep whose `TsInfo` carries no `npm_view_files`
-reads the trees, as does every program under `--//ts:type_views=false`.
+twin in the program root holds the chain behind its own names. TsLint's configuration runs under Node, so each importer link its `data`
+names is laid over the root importer's twin with its tree, and the rest of
+the program stays on views: a target's TsgoCheck and TsLint then share one
+input root, which a worker reuses. Runtime actions, tests, bundles, the dev
+server, codegen and the editor project read the trees.
+
+A program reads the trees in its type actions when its `type_views`
+attribute is False, for a package whose resolution reads a file its views
+drop; its dependents keep their own choice. It also reads them when a
+first-party dep's `TsInfo` carries no `npm_view_files`, and every program
+does under `--//ts:type_views=false`, a build-wide switch for comparisons and
+rollback.
 
 Analysis declares the views, their links and the twin links whatever the flag
 says; only an action that stages them builds them.

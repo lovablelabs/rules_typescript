@@ -629,7 +629,7 @@ def compile_program(
     inherited_importers = dependency_importers.keys() + source_importers.keys()
 
     # Type actions read each package's type view; runtime actions and the editor read the trees.
-    type_views = ctx.attr._type_views[BuildSettingInfo].value and None not in dep_npm_view_sets
+    type_views = ctx.attr._type_views[BuildSettingInfo].value and ctx.attr.type_views and None not in dep_npm_view_sets
     type_npm_files = npm_view_files if type_views else npm_files
     type_importers = [_types_importer(dir) for dir in importers] if type_views else importers
     type_inherited_importers = [_types_importer(dir) for dir in inherited_importers] if type_views else inherited_importers
@@ -1367,9 +1367,6 @@ def compile_program(
         validation_outputs.append(stamp)
 
     if lint.binary and check_srcs:
-        # A configuration that loads packages from its data's node_modules runs
-        # under Node, which needs their trees; the linter reads only types otherwise.
-        lint_views = type_views and not lint.importers
         validation_outputs.append(lint_action(
             ctx,
             lint = lint,
@@ -1379,11 +1376,12 @@ def compile_program(
             generated_srcs = generated_srcs,
             chain = tsconfig_chain,
             dep_dts = dep_dts_depset,
-            npm_files = type_npm_files if lint_views else npm_files,
-            importers = type_importers if lint_views else importers,
-            inherited_importers = type_inherited_importers if lint_views else inherited_importers,
+            npm_files = type_npm_files,
+            importers = type_importers,
+            inherited_importers = type_inherited_importers,
             overlays = compiler_overlays,
             manifests = dep_manifests,
+            views = type_views,
         ))
 
     direct_runtime_sources = depset(runtime_sources, order = "postorder")
@@ -1518,6 +1516,10 @@ TS_COMPILE_ATTRS = {
     "data": attr.label_list(
         doc = "Standalone asset files staged at package-relative paths in both emit modes. Put JSON module inputs in srcs and package metadata in package_scopes.",
         allow_files = True,
+    ),
+    "type_views": attr.bool(
+        default = True,
+        doc = "Stage npm packages' type views in this program's type actions. False stages their trees, for a program whose resolution reads a file its views drop; its dependents keep their own choice. `--//ts:type_views=false` sets it false for every program.",
     ),
     "emit": attr.bool(
         default = False,

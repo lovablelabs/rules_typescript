@@ -6,9 +6,10 @@
   declarations, and JavaScript with no declaration TypeScript tries in its
   place. Views sit at the same paths under `node_modules.types/`, with twins
   of the edge, hoist and importer links. TsEmit, TsgoCheck, TsgoDeclare and
-  TsLint stage the views; a TsLint whose lint configuration names a
-  `node_modules` in its `data`, and every runtime action, stage the trees.
-  `--//ts:type_views=false` restores the trees. Over a monorepo's 940
+  TsLint stage the views, with the links the lint configuration's `data`
+  names laid over them as trees; every runtime action stages the trees.
+  `type_views = False` on a `ts_compile` or `ts_test` restores the trees for
+  that program, and `--//ts:type_views=false` for every program. Over a monorepo's 940
   programs, TsgoCheck and TsLint stage a third fewer files and spend 14% less
   worker time. `TsInfo` gains `npm_view_files`; a `TsInfo` built without it
   makes its dependents' programs read the trees.

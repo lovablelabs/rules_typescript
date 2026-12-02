@@ -79,3 +79,41 @@ func TestTypeViewKeepsWhatResolutionReads(t *testing.T) {
 		t.Errorf("view holds\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+func TestRuntimeLinkReplacesTheViewWithoutWritingIntoTheExecRoot(t *testing.T) {
+	execroot := t.TempDir()
+	t.Chdir(execroot)
+	mkdir := func(rel string) {
+		if err := os.MkdirAll(filepath.Join(execroot, rel), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mkdir(binDir + "/node_modules.types/node_modules/@scope/view")
+	mkdir(binDir + "/node_modules.types/node_modules/zod")
+	mkdir(binDir + "/node_modules/.pnpm/tree")
+	if err := os.Symlink(".pnpm/tree", filepath.Join(execroot, binDir, "node_modules/@scope")); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(execroot, "program")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(execroot, binDir, "node_modules.types/node_modules"), filepath.Join(root, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	if err := placeRuntimeLink(root, binDir+"/node_modules/@scope"); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(filepath.Join(root, "node_modules")); err != nil || info.Mode()&os.ModeSymlink != 0 {
+		t.Fatalf("the root importer's link is still a link: %v", err)
+	}
+	if target, err := os.Readlink(filepath.Join(root, "node_modules/@scope")); err != nil || target != filepath.Join(execroot, binDir, "node_modules/@scope") {
+		t.Errorf("@scope links to %q (%v), want the tree's link", target, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "node_modules/zod")); err != nil {
+		t.Errorf("the importer's other entries are gone: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(execroot, binDir, "node_modules.types/node_modules/@scope/view")); err != nil {
+		t.Errorf("the exec root's view was changed: %v", err)
+	}
+}

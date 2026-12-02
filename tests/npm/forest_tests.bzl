@@ -124,3 +124,32 @@ chain_test = analysistest.make(
         ),
     },
 )
+
+def _trees_impl(ctx):
+    env = analysistest.begin(ctx)
+    tsgo = _action(env, "TsgoCheck")
+    lint = _action(env, "TsLint")
+    for action in [a for a in [tsgo, lint] if a != None]:
+        importers = [arg for arg in action.argv if arg.startswith("-node_modules=") or arg.startswith("-inherit_node_modules=")]
+        asserts.true(env, len(importers) > 0, action.mnemonic + " names its importers")
+        asserts.equals(env, [], [arg for arg in importers if ".types/" in arg], action.mnemonic + " names the importers' trees, not their twins")
+        asserts.equals(
+            env,
+            [],
+            [f.path for f in action.inputs.to_list() if "/node_modules.types/" in f.path],
+            action.mnemonic + " stages no type view",
+        )
+        asserts.false(env, any([arg.startswith("-runtime_link=") for arg in action.argv]), action.mnemonic + " lays no runtime link over trees")
+    asserts.true(env, tsgo != None, "ts_compile runs no TsgoCheck")
+    return analysistest.end(env)
+
+trees_chain_test = analysistest.make(
+    _trees_impl,
+    extra_target_under_test_aspects = [runnable_action_aspect],
+)
+
+trees_flag_chain_test = analysistest.make(
+    _trees_impl,
+    extra_target_under_test_aspects = [runnable_action_aspect],
+    config_settings = {str(Label("//ts:type_views")): False},
+)

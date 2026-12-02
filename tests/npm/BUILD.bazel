@@ -5,7 +5,7 @@ load("//npm:defs.bzl", "node_modules", "node_modules_member")
 load("//tests/strict_deps:strict_deps_tests.bzl", "tsgo_check_test")
 load("//ts:defs.bzl", "ts_binary", "ts_codegen", "ts_compile", "ts_test")
 load(":direct_version_tests.bzl", "npm_identity_runtime_test")
-load(":forest_tests.bzl", "chain_test")
+load(":forest_tests.bzl", "chain_test", "trees_flag_chain_test")
 load(":hub_provenance_tests.bzl", "store_provenance_test")
 load(
     ":node_modules_tests.bzl",
@@ -666,4 +666,11 @@ store_provenance_test(
     size = "small",
     store_package = "vite/esbuild",
     target_under_test = "//vite:node_modules",
+)
+
+# `--//ts:type_views=false` stages the trees in every program's type actions.
+trees_flag_chain_test(
+    name = "app_trees_flag_chain_test",
+    size = "small",
+    target_under_test = ":app",
 )

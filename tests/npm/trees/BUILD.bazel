@@ -1,0 +1,17 @@
+load("//tests/npm:forest_tests.bzl", "trees_chain_test")
+load("//ts:defs.bzl", "ts_compile")
+
+# `type_views = False` stages the trees in one program's type actions.
+ts_compile(
+    name = "app",
+    srcs = ["app.ts"],
+    node_modules = "//tests/npm:node_modules",
+    type_views = False,
+    deps = ["@npm//:zod"],
+)
+
+trees_chain_test(
+    name = "app_chain_test",
+    size = "small",
+    target_under_test = ":app",
+)

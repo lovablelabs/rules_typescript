@@ -27,7 +27,7 @@ func runTsgo(args []string) error {
 	absoluteCopyArgs := flags.Bool("absolute-copy-args", false, "pass copied file arguments as absolute paths")
 	verifyCopies := flags.Bool("verify-copies", false, "fail if the tool changes a copied input")
 	discoverConfig := flags.String("discover-tsconfig", "", "generated program config exposed to tools that discover tsconfig.json beside sources")
-	var sources, copies, importers, inherited, overlays, manifests, toolEnv, runtimeScopes stringList
+	var sources, copies, importers, inherited, runtimeLinks, overlays, manifests, toolEnv, runtimeScopes stringList
 	var editor actionConfig
 	flags.StringVar(&editor.out, "editor-config", "", "compiler project to project for the editor")
 	flags.StringVar(&editor.baseline, "editor-baseline", "", "compiler baseline options")
@@ -47,6 +47,10 @@ func runTsgo(args []string) error {
 	flags.Var(&inherited, "inherit_node_modules",
 		"a dependency's or source's importer node_modules directory outside the chain, "+
 			"resolving its own links before the chain's (repeatable)")
+	flags.Var(&runtimeLinks, "runtime_link",
+		"an importer link a tool loads at run time, laid at its path relative to bin "+
+			"over the importers' entry of its name, so a program on type views still "+
+			"runs the tool's JavaScript from the tree (repeatable)")
 	flags.Var(&overlays, "overlay",
 		"a generated compiler input or dependency output directory, laid at "+
 			"its path relative to bin; JavaScript and original source package scopes "+
@@ -90,6 +94,11 @@ func runTsgo(args []string) error {
 		return err
 	}
 	defer removeUndeclared(*root, sources)
+	for _, link := range runtimeLinks {
+		if err := placeRuntimeLink(*root, link); err != nil {
+			return err
+		}
+	}
 
 	// Node resolves config imports from the real file, not its source symlink.
 	for _, file := range copies {
@@ -967,4 +976,49 @@ func linkAt(root, execroot, rel string) error {
 		return err
 	}
 	return os.Symlink(filepath.Join(execroot, rel), at)
+}
+
+// placeRuntimeLink lays link, an importer link in the output tree, at its
+// bin-relative path in the program root, in place of what the importers laid
+// there. Each directory above it that is a link becomes a real directory of
+// links to its entries, so nothing is written through into the exec root.
+func placeRuntimeLink(root, link string) error {
+	execroot, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	rel := binRelative(filepath.ToSlash(link))
+	if rel == "" || rel == link || !strings.HasPrefix(rel, "node_modules/") && !strings.Contains(rel, "/node_modules/") {
+		return fmt.Errorf("-runtime_link=%s is not an importer link in the output tree", link)
+	}
+	at := root
+	parts := strings.Split(rel, "/")
+	for _, part := range parts[:len(parts)-1] {
+		at = filepath.Join(at, part)
+		info, err := os.Lstat(at)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			if err := os.Mkdir(at, 0o755); err != nil {
+				return err
+			}
+		case err != nil:
+			return err
+		case info.Mode()&fs.ModeSymlink != 0:
+			target, err := filepath.EvalSymlinks(at)
+			if err != nil {
+				return err
+			}
+			if err := os.Remove(at); err != nil {
+				return err
+			}
+			if err := mergeEntries(at, target, false); err != nil {
+				return err
+			}
+		}
+	}
+	at = filepath.Join(at, parts[len(parts)-1])
+	if err := os.RemoveAll(at); err != nil {
+		return err
+	}
+	return os.Symlink(filepath.Join(execroot, filepath.FromSlash(link)), at)
 }
