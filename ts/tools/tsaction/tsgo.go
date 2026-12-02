@@ -902,7 +902,6 @@ func overlayPath(root, rootAbs, from, rel string, st os.FileInfo, sourceFiles ma
 	return nil
 }
 
-// linkAt links the exec root's rel into root at rel, its directories real.
 // typeViewHoles maps the node_modules path of each importer named by its type
 // views' twin to that twin.
 func typeViewHoles(importers []string) map[string]string {
@@ -970,6 +969,7 @@ func linkTo(at, target string) error {
 	return os.Symlink(target, at)
 }
 
+// linkAt links the exec root's rel into root at rel, its directories real.
 func linkAt(root, execroot, rel string) error {
 	at := filepath.Join(root, rel)
 	if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
