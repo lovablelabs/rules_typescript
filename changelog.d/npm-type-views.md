@@ -9,7 +9,7 @@
   TsLint stage the views, with the links the lint configuration's `data`
   names laid over them as trees; every runtime action stages the trees.
   `type_views = False` on a `ts_compile` or `ts_test` restores the trees for
-  that program, and `--//ts:type_views=false` for every program. Over a monorepo's 940
-  programs, TsgoCheck and TsLint stage a third fewer files and spend 14% less
+  that program, and `--//ts:type_views=false` for every program. Over a monorepo's 1,058
+  programs, TsgoCheck and TsLint stage a third fewer files and spend 10% less
   worker time. `TsInfo` gains `npm_view_files`; a `TsInfo` built without it
   makes its dependents' programs read the trees.
