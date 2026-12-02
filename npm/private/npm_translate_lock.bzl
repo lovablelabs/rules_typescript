@@ -566,7 +566,7 @@ def _importer_entry(result, importer):
         result["importers"][importer] = {"deps": {}, "links": {}}
     return result["importers"][importer]
 
-def _record_importer_dep(result, importer, dep_name, version):
+def _record_importer_dep(result, importer, dep_name, version, link_base):
     """Records one importer dependency: a workspace link, or a snapshot it resolved to.
 
     The per-importer map is the only place the lockfile's per-member resolution
@@ -576,7 +576,7 @@ def _record_importer_dep(result, importer, dep_name, version):
     """
     entry = _importer_entry(result, importer)
     if version.startswith("link:"):
-        path = _resolve_link_path(importer, version[len("link:"):])
+        path = _resolve_link_path(link_base, version[len("link:"):])
         if path:
             result["links"][dep_name] = path
             entry["links"][dep_name] = path
@@ -588,8 +588,16 @@ def _record_importer_dep(result, importer, dep_name, version):
     if _alias_target(version):
         result["aliases"][dep_name] = dep_sid
 
-def _parse_importers(content):
+def _parse_importers(content, lock_dir = ""):
     """Parses the importers: section into workspace links and npm aliases.
+
+    Args:
+        content: The lockfile's text.
+        lock_dir: The lockfile's directory from the workspace root when pnpm wrote
+            its importer keys and `link:` targets against that directory, as it
+            does for a lockfile it generated there. "" when the lockfile's paths
+            are written against the workspace root. Either way the paths returned
+            are from the workspace root; the importer "." keeps its name.
 
     Returns:
         dict: {
@@ -609,6 +617,7 @@ def _parse_importers(content):
 
     state = {
         "current_importer": ".",
+        "link_base": lock_dir,
         "current_section": None,
         "current_dep_name": None,
         "done": False,
@@ -638,7 +647,9 @@ def _parse_importers(content):
                 importer = stripped.partition(":")[0]
             else:
                 continue
-            state["current_importer"] = importer.strip().strip("'\"")
+            importer = importer.strip().strip("'\"")
+            state["link_base"] = _resolve_link_path(lock_dir, importer)
+            state["current_importer"] = importer if importer == "." else state["link_base"]
             _importer_entry(result, state["current_importer"])
             state["current_section"] = None
             state["current_dep_name"] = None
@@ -661,7 +672,7 @@ def _parse_importers(content):
                 pos = rest.find(marker)
                 if dep_name and pos != -1:
                     value = rest[pos + len(marker):].split("}")[0].split(",")[0].strip().strip("'\"")
-                    _record_importer_dep(result, state["current_importer"], dep_name, value)
+                    _record_importer_dep(result, state["current_importer"], dep_name, value, state["link_base"])
                 state["current_dep_name"] = None
                 continue
 
@@ -678,6 +689,7 @@ def _parse_importers(content):
                     state["current_importer"],
                     state["current_dep_name"],
                     kv_v.strip().strip("'\""),
+                    state["link_base"],
                 )
             continue
 

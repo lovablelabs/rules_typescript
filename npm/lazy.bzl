@@ -583,7 +583,7 @@ def _store_graph(pnpm_lock, graph, importers, settings):
         "hoist": _hoist_entries(lock, settings, index, member_index),
     }
 
-def declare_lazy_npm_repos(module_ctx, hub_name, pnpm_lock, patch_labels, npmrc):
+def declare_lazy_npm_repos(module_ctx, hub_name, pnpm_lock, patch_labels, npmrc, lockfile_relative_paths = False):
     """Declares one npm_import per resolved package plus one npm_hub of aliases.
 
     Args:
@@ -595,17 +595,19 @@ def declare_lazy_npm_repos(module_ctx, hub_name, pnpm_lock, patch_labels, npmrc)
                       join pnpm-workspace.yaml's here; its credentials are
                       npm_import's to read at fetch time, because an extension's
                       output is recorded in MODULE.bazel.lock.
+        lockfile_relative_paths: Whether the lockfile's importer keys and `link:`
+                      targets are written against its own directory rather than
+                      the workspace root.
     """
     lock_content = module_ctx.read(pnpm_lock)
 
     # A member's package.json is found by path from the repository root, not by
     # label: a member need not be a Bazel package, so a label into one usually
     # fails to load. The root is the lockfile's directory with the lockfile's own
-    # Bazel package climbed back out of, which is the directory `link:` paths and
-    # importer keys are written against -- the same one link_target_label names as
-    # `@@//<path>`. The two are one directory for every lockfile that sits at the
-    # workspace root, and a lockfile that does not would otherwise have its
-    # members looked for beside it and named somewhere else.
+    # Bazel package climbed back out of -- the same one link_target_label names as
+    # `@@//<path>`. Importer keys and `link:` paths are written against it unless
+    # lockfile_relative_paths says they are written against the lockfile's
+    # directory, which parse_importers then resolves back to this root.
     workspace_root = module_ctx.path(pnpm_lock).dirname
     for _ in (pnpm_lock.package.split("/") if pnpm_lock.package else []):
         workspace_root = workspace_root.dirname
@@ -613,7 +615,7 @@ def declare_lazy_npm_repos(module_ctx, hub_name, pnpm_lock, patch_labels, npmrc)
     parsed = parse_pnpm_lock(lock_content)
     packages = parsed["packages"]
     _check_integrity(packages, pnpm_lock)
-    importers = parse_importers(lock_content)
+    importers = parse_importers(lock_content, pnpm_lock.package if lockfile_relative_paths else "")
     patches = _patch_by_package(module_ctx, lock_content, patch_labels)
     settings = hoist_settings(
         _beside(module_ctx, pnpm_lock, ".npmrc"),

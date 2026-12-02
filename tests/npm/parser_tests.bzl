@@ -460,6 +460,39 @@ def _importer_links_are_importer_relative_test(ctx):
 
 importer_links_are_importer_relative_test = unittest.make(_importer_links_are_importer_relative_test)
 
+def _lockfile_relative_paths_resolve_from_the_lockfile_test(ctx):
+    env = unittest.begin(ctx)
+
+    # pnpm writes a lockfile in apps/mobile against apps/mobile: read as
+    # workspace-root paths, ../../packages/shared climbs out and is dropped.
+    lockfile = """lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    dependencies:
+      shared:
+        specifier: link:../../packages/shared
+        version: link:../../packages/shared
+
+  tools:
+    dependencies:
+      sibling:
+        specifier: link:../../../packages/sibling
+        version: link:../../../packages/sibling
+
+packages: {}
+"""
+    importers = parse_importers(lockfile, "apps/mobile")
+    asserts.equals(env, {"shared": "packages/shared", "sibling": "packages/sibling"}, importers["links"])
+    asserts.equals(env, [".", "apps/mobile/tools"], sorted(importers["importers"].keys()))
+    asserts.equals(env, {"sibling": "packages/sibling"}, importers["importers"]["apps/mobile/tools"]["links"])
+    asserts.equals(env, {}, parse_importers(lockfile)["links"])
+
+    return unittest.end(env)
+
+lockfile_relative_paths_resolve_from_the_lockfile_test = unittest.make(_lockfile_relative_paths_resolve_from_the_lockfile_test)
+
 def _inline_importer_test(ctx):
     env = unittest.begin(ctx)
     importers = parse_importers(_LOCKFILE)["importers"]
@@ -1137,6 +1170,7 @@ def parser_test_suite(name):
         peer_tokens_separate_peer_sets_test,
         importers_resolve_per_importer_test,
         importer_links_are_importer_relative_test,
+        lockfile_relative_paths_resolve_from_the_lockfile_test,
         inline_importer_test,
         npmrc_registries_test,
         npmrc_registry_picks_the_url_test,

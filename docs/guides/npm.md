@@ -581,6 +581,21 @@ deps = ["@npm//:shared"]     # → //packages/shared:shared, importable as "shar
 itself. It is a generated rule and not an `alias`: Bazel resolves an alias before
 any rule implementation runs, so `ts_compile` would see no record of the name.
 
+A lockfile below the workspace root is read as if its paths were written
+against the root. pnpm writes them against the lockfile's own directory when it
+generated the lockfile there, so a lockfile in `apps/mobile` spells a repo
+package `link:../../packages/shared`. Set `lockfile_relative_paths = True` on
+that lockfile's `translate_lock` and its importer keys and links resolve from
+its package:
+
+```python
+npm.translate_lock(
+    name = "npm_mobile",
+    lockfile_relative_paths = True,
+    pnpm_lock = "//apps/mobile:pnpm-lock.yaml",
+)
+```
+
 The target a `link:` entry points at is `//<member>:<basename>`, the
 `ts_compile` Gazelle writes for the member's own `tsconfig.json`
 (`//packages/shared:shared` for `link:packages/shared`), and the hub reads the

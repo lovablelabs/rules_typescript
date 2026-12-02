@@ -63,6 +63,7 @@ def _npm_impl(module_ctx):
             lock_tag.pnpm_lock,
             lock_tag.patches,
             lock_tag.npmrc,
+            lock_tag.lockfile_relative_paths,
         )
 
     # ── pnpm hermetic binary ──────────────────────────────────────────────────
@@ -102,6 +103,21 @@ what lets a consumer supply its own lockfile under the name rules_typescript use
 for its own tests.""",
     ),
     "pnpm_lock": attr.label(mandatory = True, allow_single_file = True),
+    "lockfile_relative_paths": attr.bool(
+        default = False,
+        doc = """Whether the lockfile's importer keys and `link:` targets are written
+against the lockfile's own directory, as pnpm writes them for a workspace rooted
+there, rather than against the workspace root.
+
+A lockfile at the workspace root reads the same either way. A pnpm workspace in
+`apps/mobile` that links `../../packages/shared` sets it:
+
+    npm.translate_lock(
+        name = "npm_mobile",
+        lockfile_relative_paths = True,
+        pnpm_lock = "//apps/mobile:pnpm-lock.yaml",
+    )""",
+    ),
     "npmrc": attr.label(
         allow_single_file = True,
         doc = """The workspace .npmrc, when it names a registry or a credential.
