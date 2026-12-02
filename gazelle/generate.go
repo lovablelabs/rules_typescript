@@ -569,12 +569,13 @@ func programCandidate(name string) bool {
 }
 
 // dataFiles is every regular file under pkg's tree no listing decides; not a
-// deeper package's, a ts_codegen's, a BUILD file, the ts_config's own src or
-// the package's editor wrapper (tsconfig.json, tsconfig.editor.json).
+// deeper package's, another language's Bazel package's, a ts_codegen's, a BUILD
+// file, the ts_config's own src or the package's editor wrapper (tsconfig.json,
+// tsconfig.editor.json).
 func (s *programStore) dataFiles(pkg string, tc *tsConfig) []string {
 	var out []string
 	for _, dir := range s.walkedDirs(pkg) {
-		if s.nearestPackage(dir) != pkg {
+		if s.nearestPackage(dir) != pkg || s.inForeignBuild(pkg, dir) {
 			continue
 		}
 		s.importFacts.enumerated(dir)
@@ -593,6 +594,40 @@ func (s *programStore) dataFiles(pkg string, tc *tsConfig) []string {
 		}
 	}
 	return out
+}
+
+// inForeignBuild is whether a directory below pkg, at or above dir, has a BUILD
+// file that stays a Bazel package whatever this run writes: one on disk with no
+// rules, or one with a rule other than those a run withdraws from a directory
+// that is no package (ownedRuleNames). No label of pkg can name a file there.
+func (s *programStore) inForeignBuild(pkg, dir string) bool {
+	if s.emission == nil {
+		return false
+	}
+	for ; dir != pkg && dir != ""; dir = parentDir(dir) {
+		f := s.emission.files[dir]
+		if f == nil {
+			continue
+		}
+		// Generate records a directory without a BUILD file as one with no syntax tree.
+		if len(f.Rules) == 0 && f.File != nil {
+			return true
+		}
+		if len(f.Rules) == 0 {
+			continue
+		}
+		withdrawable := map[[2]string]bool{}
+		for _, r := range ownedRuleNames(dir) {
+			withdrawable[[2]string{r.Kind(), r.Name()}] = true
+		}
+		c := s.buildConfig(dir)
+		for _, r := range f.Rules {
+			if !withdrawable[[2]string{canonicalRule(c, r).Kind(), r.Name()}] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // nearestPackage is the package at or above dir; "" when there is none.

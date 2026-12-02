@@ -431,6 +431,61 @@ ts_codegen(
 	}
 }
 
+// A directory below a package whose BUILD file holds another language's rules
+// is a Bazel package whatever this run writes, so its files are no src: a label
+// of the package above cannot name them.
+func TestGenerate_AnotherLanguagesBazelPackageKeepsItsFiles(t *testing.T) {
+	g := generateAll(t, writeTree(t, map[string]string{
+		"package.json":          rootManifest,
+		"pkg/package.json":      `{"name":"pkg"}` + "\n",
+		"pkg/tsconfig.json":     includeTs,
+		"pkg/read.ts":           "export const read = 1;\n",
+		"pkg/notes.md":          "notes\n",
+		"pkg/cmd/tool/go.mod":   "module example.com/tool\n",
+		"pkg/cmd/tool/main.go":  "package main\n",
+		"pkg/cmd/tool/sub/x.go": "package sub\n",
+		"pkg/cmd/tool/BUILD.bazel": `load("@rules_go//go:def.bzl", "go_binary")
+
+go_binary(
+    name = "tool",
+    srcs = ["main.go"],
+)
+`,
+	}))
+
+	compile := mustRule(t, g.results["pkg"], "ts_compile", "pkg")
+	wantStrings(t, "ts_compile pkg srcs", compile.AttrStrings("srcs"), []string{"notes.md", "read.ts"})
+}
+
+// A BUILD file with no rules is a Bazel package too, and so is one holding a
+// filegroup this language writes by kind but not by name, and one whose mapped
+// TypeScript rules a run withdraws, since Gazelle leaves the file on disk.
+func TestGenerate_ABuildFileWithNoRulesKeepsItsFiles(t *testing.T) {
+	requireTsgo(t)
+	root := writeTree(t, map[string]string{
+		"MODULE.bazel":        "module(name = \"foreign_packages\")\n",
+		"BUILD.bazel":         "# gazelle:map_kind ts_compile custom_compile //:defs.bzl\n",
+		"package.json":        rootManifest,
+		"pkg/package.json":    `{"name":"pkg"}` + "\n",
+		"pkg/tsconfig.json":   includeTs,
+		"pkg/read.ts":         "export const read = 1;\n",
+		"pkg/notes.md":        "notes\n",
+		"pkg/bzl/BUILD.bazel": "",
+		"pkg/bzl/defs.bzl":    "X = 1\n",
+		"pkg/mapped/BUILD.bazel": "load(\"//:defs.bzl\", \"custom_compile\")\n\n" +
+			"custom_compile(\n    name = \"mapped\",\n    srcs = [\"m.txt\"],\n)\n",
+		"pkg/mapped/m.txt":     "m\n",
+		"pkg/data/BUILD.bazel": "filegroup(\n    name = \"data\",\n    srcs = [\"d.txt\"],\n)\n",
+		"pkg/data/d.txt":       "d\n",
+	})
+	if output, err := protoGazelle(t, root); err != nil {
+		t.Fatalf("gazelle: %v\n%s", err, output)
+	}
+
+	compile := onDiskRule(t, root, "pkg", "custom_compile", "pkg")
+	wantStrings(t, "custom_compile pkg srcs", compile.AttrStrings("srcs"), []string{"notes.md", "read.ts"})
+}
+
 // A program with no inputs is no package: its directory's files belong to the
 // package above, and a ts_config an earlier run wrote there is withdrawn.
 func TestGenerate_AProgramWithNoInputsIsNoPackage(t *testing.T) {
