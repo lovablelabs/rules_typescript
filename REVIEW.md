@@ -17,10 +17,10 @@ A review's own judgement of severity stands, with two changes:
 
 - New behaviour has a test that asserts it, and no test is deleted or tagged
   `manual` for the change to pass.
-- The pull request adds a fragment to `changelog.d/`. The one exception is a
-  dependency bump that changes nothing for a consumer. A breaking change's
-  fragment is under `### Breaking — <area>` and states the edit a consumer has
-  to make, and a bump that raises a compatibility floor is a breaking change.
+- A pull request that changes what a rule, a tool, Gazelle or CI does adds a
+  fragment to `changelog.d/`. A breaking change's fragment is under
+  `### Breaking — <area>` and states the edit a consumer has to make, and a
+  dependency bump that raises a compatibility floor is a breaking change.
 - A change to a rule attribute, a provider or a Gazelle directive updates its
   page under `docs/` in the same pull request.
 
