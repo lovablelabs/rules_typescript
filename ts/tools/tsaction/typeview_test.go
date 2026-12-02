@@ -101,7 +101,7 @@ func TestRuntimeLinkReplacesTheViewWithoutWritingIntoTheExecRoot(t *testing.T) {
 	if err := os.Symlink(filepath.Join(execroot, binDir, "node_modules.types/node_modules"), filepath.Join(root, "node_modules")); err != nil {
 		t.Fatal(err)
 	}
-	if err := placeRuntimeLink(root, binDir+"/node_modules/@scope"); err != nil {
+	if err := placeRuntimeLink(root, binDir+"/node_modules/@scope", []string{binDir + "/node_modules.types/node_modules"}); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Lstat(filepath.Join(root, "node_modules")); err != nil || info.Mode()&os.ModeSymlink != 0 {
@@ -115,5 +115,37 @@ func TestRuntimeLinkReplacesTheViewWithoutWritingIntoTheExecRoot(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(execroot, binDir, "node_modules.types/node_modules/@scope/view")); err != nil {
 		t.Errorf("the exec root's view was changed: %v", err)
+	}
+}
+
+func TestRuntimeLinkOfANestedLockfileRootLandsAtTheProgramRoot(t *testing.T) {
+	execroot := t.TempDir()
+	t.Chdir(execroot)
+	for _, rel := range []string{
+		binDir + "/apps/node_modules.types/node_modules/zod",
+		binDir + "/apps/node_modules/.pnpm/tree",
+	} {
+		if err := os.MkdirAll(filepath.Join(execroot, rel), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(".pnpm/tree", filepath.Join(execroot, binDir, "apps/node_modules/config")); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(execroot, "program")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(execroot, binDir, "apps/node_modules.types/node_modules"), filepath.Join(root, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	if err := placeRuntimeLink(root, binDir+"/apps/node_modules/config", []string{binDir + "/apps/node_modules.types/node_modules"}); err != nil {
+		t.Fatal(err)
+	}
+	if target, err := os.Readlink(filepath.Join(root, "node_modules/config")); err != nil || target != filepath.Join(execroot, binDir, "apps/node_modules/config") {
+		t.Errorf("the root importer's config link is %q (%v), want it at the program root's node_modules", target, err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, "apps/node_modules")); err == nil {
+		t.Errorf("the link was laid at its bin-relative path, which no walk from the program root reaches")
 	}
 }

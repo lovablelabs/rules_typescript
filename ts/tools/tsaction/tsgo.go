@@ -95,7 +95,7 @@ func runTsgo(args []string) error {
 	}
 	defer removeUndeclared(*root, sources)
 	for _, link := range runtimeLinks {
-		if err := placeRuntimeLink(*root, link); err != nil {
+		if err := placeRuntimeLink(*root, link, importers); err != nil {
 			return err
 		}
 	}
@@ -978,11 +978,13 @@ func linkAt(root, execroot, rel string) error {
 	return os.Symlink(filepath.Join(execroot, rel), at)
 }
 
-// placeRuntimeLink lays link, an importer link in the output tree, at its
-// bin-relative path in the program root, in place of what the importers laid
-// there. Each directory above it that is a link becomes a real directory of
-// links to its entries, so nothing is written through into the exec root.
-func placeRuntimeLink(root, link string) error {
+// placeRuntimeLink lays link, an importer link in the output tree, where the
+// program root holds its importer: the root importer's at the root's
+// node_modules, any other at its bin-relative path. It replaces what the
+// importers laid there. Each directory above it that is a link becomes a real
+// directory of links to its entries, so nothing is written through into the
+// exec root.
+func placeRuntimeLink(root, link string, importers []string) error {
 	execroot, err := os.Getwd()
 	if err != nil {
 		return err
@@ -990,6 +992,13 @@ func placeRuntimeLink(root, link string) error {
 	rel := binRelative(filepath.ToSlash(link))
 	if rel == "" || rel == link || !strings.HasPrefix(rel, "node_modules/") && !strings.Contains(rel, "/node_modules/") {
 		return fmt.Errorf("-runtime_link=%s is not an importer link in the output tree", link)
+	}
+	dir, name := "", strings.TrimPrefix(rel, "node_modules/")
+	if i := strings.Index(rel, "/node_modules/"); !strings.HasPrefix(rel, "node_modules/") && i >= 0 {
+		dir, name = rel[:i], rel[i+len("/node_modules/"):]
+	}
+	if len(importers) > 0 && filepath.ToSlash(importerDir(importers[len(importers)-1])) == dir {
+		rel = "node_modules/" + name
 	}
 	at := root
 	parts := strings.Split(rel, "/")
