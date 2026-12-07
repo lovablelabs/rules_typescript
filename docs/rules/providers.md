@@ -293,7 +293,11 @@ build and differ the moment `--platforms` does.
 | | `args_prefix` | `list of string` | Arguments placed before the entry script |
 | `RuntimeToolsInfo` | `tool_env` | `dict of string -> FilesToRunProvider` | Per environment variable, the executable whose absolute path the launcher sets it to |
 | | `runfiles` | `runfiles` | The executables and their runfiles |
-| | `packages` | `list of string` | npm package names a program's closure must hold to get the tools; empty, every program does |
+| | `packages` | `list of string` | npm package names a program's closure must hold to get the tools `tool_packages` does not name; empty, every program does |
+| | `tool_packages` | `dict of string -> list of string` | Per environment variable, the npm package names that attach its tool in place of `packages` |
+| | `tool_runfiles` | `dict of string -> runfiles` | Per environment variable, its executable and runfiles |
+
+`RuntimeToolsInfo` holds every tool. `program_runtime_tools` picks the ones a program gets by `packages` and `tool_packages`.
 
 A rule declares the types it needs and reads them through the accessors:
 

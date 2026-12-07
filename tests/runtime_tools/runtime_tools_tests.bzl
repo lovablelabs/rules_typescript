@@ -5,7 +5,10 @@ load("//tests:runnable_actions.bzl", "runnable_action_aspect", "runnable_actions
 
 _TOOLS = str(Label("//tests/runtime_tools:tools"))
 
-_PROBE = "_main/tests/runtime_tools/probe_/probe"
+_PROBES = {
+    "RT_PROBE_TOOL": "tests/runtime_tools/probe_/probe",
+    "RT_SCOPED_TOOL": "tests/runtime_tools/scoped_probe_/scoped_probe",
+}
 
 def _with_tools_impl(_settings, _attr):
     return {_TOOLS: "on"}
@@ -57,31 +60,34 @@ def _launcher_config(env):
     asserts.equals(env, 1, len(configs), "one launcher config")
     return json.decode(configs[0].content) if configs else {}
 
-def _carries_probe(target):
-    return [f for f in target[DefaultInfo].default_runfiles.files.to_list() if f.short_path == "tests/runtime_tools/probe_/probe"] != []
+def _carried(target):
+    paths = {f.short_path: True for f in target[DefaultInfo].default_runfiles.files.to_list()}
+    return sorted([name for name, path in _PROBES.items() if path in paths])
 
 def _gets_tools_impl(ctx):
     env = analysistest.begin(ctx)
     config = _launcher_config(env)
-    asserts.equals(env, {"RT_PROBE_TOOL": _PROBE}, config.get("tool_env"), "the launcher config names the tool by its runfiles path")
-    asserts.true(env, _carries_probe(analysistest.target_under_test(env)), "the program's runfiles hold the tool")
+    want = sorted(ctx.attr.tools)
+    asserts.equals(env, {name: "_main/" + _PROBES[name] for name in want}, config.get("tool_env"), "the launcher config names each attached tool by its runfiles path")
+    asserts.equals(env, want, _carried(analysistest.target_under_test(env)), "the program's runfiles hold the attached tools and no other")
     return analysistest.end(env)
 
 def _skips_tools_impl(ctx):
     env = analysistest.begin(ctx)
     config = _launcher_config(env)
     asserts.equals(env, None, config.get("tool_env"), "a program outside `packages` gets no tool_env")
-    asserts.false(env, _carries_probe(analysistest.target_under_test(env)), "a program outside `packages` does not depend on the tool")
+    asserts.equals(env, [], _carried(analysistest.target_under_test(env)), "a program outside `packages` does not depend on the tools")
     return analysistest.end(env)
 
-def _make(impl):
+def _make(impl, attrs = {}):
     return analysistest.make(
         impl,
+        attrs = attrs,
         config_settings = {_TOOLS: "on"},
         extra_target_under_test_aspects = [runnable_action_aspect],
     )
 
-gets_tools_test = _make(_gets_tools_impl)
+gets_tools_test = _make(_gets_tools_impl, {"tools": attr.string_list(mandatory = True, doc = "The variables the program gets.")})
 
 skips_tools_test = _make(_skips_tools_impl)
 
@@ -102,3 +108,17 @@ def _invalid_name_impl(ctx):
     return analysistest.end(env)
 
 invalid_name_test = analysistest.make(_invalid_name_impl, expect_failure = True)
+
+def _unknown_tool_packages_impl(ctx):
+    env = analysistest.begin(ctx)
+    asserts.expect_failure(env, "tool_packages names RT_TYPO, which tool_env does not set")
+    return analysistest.end(env)
+
+unknown_tool_packages_test = analysistest.make(_unknown_tool_packages_impl, expect_failure = True)
+
+def _empty_tool_packages_impl(ctx):
+    env = analysistest.begin(ctx)
+    asserts.expect_failure(env, "tool_packages for RT_PROBE_TOOL is empty")
+    return analysistest.end(env)
+
+empty_tool_packages_test = analysistest.make(_empty_tool_packages_impl, expect_failure = True)

@@ -16,11 +16,13 @@ load("//ts:defs.bzl", "ts_binary", "ts_compile", "ts_dev_server", "ts_test")
 load("//ts/toolchain:defs.bzl", "RUNTIME_TOOLS_TOOLCHAIN_TYPE", "ts_runtime_tools")
 load(
     ":runtime_tools_tests.bzl",
+    "empty_tool_packages_test",
     "env_collision_test",
     "gets_tools_test",
     "invalid_name_test",
     "runtime_tools_test",
     "skips_tools_test",
+    "unknown_tool_packages_test",
 )
 
 string_flag(
@@ -44,13 +46,23 @@ go_binary(
     pure = "on",
 )
 
+go_binary(
+    name = "scoped_probe",
+    srcs = ["probe/main.go"],
+    pure = "on",
+)
+
 ts_runtime_tools(
     name = "probe_tools",
     packages = [
         "shared",
         "vitest",
     ],
-    tool_env = {":probe": "RT_PROBE_TOOL"},
+    tool_env = {
+        ":probe": "RT_PROBE_TOOL",
+        ":scoped_probe": "RT_SCOPED_TOOL",
+    },
+    tool_packages = {"RT_SCOPED_TOOL": ["zod"]},
 )
 
 toolchain(
@@ -100,16 +112,49 @@ runtime_tools_test(
 gets_tools_test(
     name = "ts_test_gets_tools_test",
     target_under_test = ":spawn_test",
+    tools = ["RT_PROBE_TOOL"],
+)
+
+# zod is in its closure and vitest is not: it gets the tool scoped to zod and no other.
+# keep
+ts_test(
+    name = "scoped_spawn_test",
+    srcs = ["scoped.test.ts"],
+    emit = True,  # keep
+    node_modules = "//tests/npm:node_modules",
+    runner = "//ts/runners:node_test",
+    tags = ["manual"],
+    deps = [
+        "@npm//:types_node",
+        "@npm//:zod",
+    ],
+)
+
+runtime_tools_test(
+    name = "ts_test_spawns_scoped_tool_test",
+    program = ":scoped_spawn_test",
 )
 
 gets_tools_test(
+    name = "ts_test_gets_scoped_tool_test",
+    target_under_test = ":scoped_spawn_test",
+    tools = ["RT_SCOPED_TOOL"],
+)
+
+# Its importer chain links zod too.
+gets_tools_test(
     name = "ts_binary_gets_tools_test",
     target_under_test = ":spawn_binary",
+    tools = [
+        "RT_PROBE_TOOL",
+        "RT_SCOPED_TOOL",
+    ],
 )
 
 gets_tools_test(
     name = "npm_bin_gets_tools_test",
     target_under_test = "@npm//:vitest_bin",
+    tools = ["RT_PROBE_TOOL"],
 )
 
 ts_compile(
@@ -125,14 +170,20 @@ ts_dev_server(
     tags = ["manual"],
 )
 
+# Its importer chain links zod too.
 gets_tools_test(
     name = "ts_dev_server_gets_tools_test",
     target_under_test = ":dev_server",
+    tools = [
+        "RT_PROBE_TOOL",
+        "RT_SCOPED_TOOL",
+    ],
 )
 
 gets_tools_test(
     name = "self_package_gets_tools_test",
     target_under_test = "//packages/shared:self_tools_test",
+    tools = ["RT_PROBE_TOOL"],
 )
 
 skips_tools_test(
@@ -169,4 +220,28 @@ ts_runtime_tools(
 invalid_name_test(
     name = "invalid_name_test",
     target_under_test = ":invalid_name_tools",
+)
+
+ts_runtime_tools(
+    name = "unknown_tool_packages_tools",
+    tags = ["manual"],
+    tool_env = {":probe": "RT_PROBE_TOOL"},
+    tool_packages = {"RT_TYPO": ["zod"]},
+)
+
+unknown_tool_packages_test(
+    name = "unknown_tool_packages_test",
+    target_under_test = ":unknown_tool_packages_tools",
+)
+
+ts_runtime_tools(
+    name = "empty_tool_packages_tools",
+    tags = ["manual"],
+    tool_env = {":probe": "RT_PROBE_TOOL"},
+    tool_packages = {"RT_PROBE_TOOL": []},
+)
+
+empty_tool_packages_test(
+    name = "empty_tool_packages_test",
+    target_under_test = ":empty_tool_packages_tools",
 )

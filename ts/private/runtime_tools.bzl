@@ -13,7 +13,9 @@ RuntimeToolsInfo = provider(
     fields = {
         "tool_env": "dict of string -> FilesToRunProvider: per environment variable, the tool its value locates.",
         "runfiles": "runfiles: every tool's executable and runfiles.",
-        "packages": "list of string: npm package names; non-empty attaches the tools only to programs whose npm closure holds one of them.",
+        "packages": "list of string: npm package names; non-empty attaches the tools `tool_packages` does not name only to programs whose npm closure holds one of them.",
+        "tool_packages": "dict of string -> list of string: per environment variable, the npm package names that attach its tool in place of `packages`.",
+        "tool_runfiles": "dict of string -> runfiles: per environment variable, its tool's executable and runfiles.",
     },
 )
 
@@ -43,13 +45,22 @@ def tool_env_executables(tool_env):
 
 def _ts_runtime_tools_impl(ctx):
     tool_env = tool_env_executables(ctx.attr.tool_env)
-    runfiles = ctx.runfiles(files = [tool.executable for tool in tool_env.values()])
-    for target in ctx.attr.tool_env:
-        runfiles = runfiles.merge(target[DefaultInfo].default_runfiles)
+    unknown = sorted([name for name in ctx.attr.tool_packages if name not in tool_env])
+    if unknown:
+        fail("tool_packages names {}, which tool_env does not set".format(", ".join(unknown)))
+    empty = sorted([name for name, packages in ctx.attr.tool_packages.items() if not packages])
+    if empty:
+        fail("tool_packages for {} is empty; remove it to attach the tool by packages".format(", ".join(empty)))
+    tool_runfiles = {
+        name: ctx.runfiles(files = [tool_env[name].executable]).merge(target[DefaultInfo].default_runfiles)
+        for target, name in ctx.attr.tool_env.items()
+    }
     return [platform_common.ToolchainInfo(runtime_tools = RuntimeToolsInfo(
         tool_env = tool_env,
-        runfiles = runfiles,
+        runfiles = ctx.runfiles().merge_all(tool_runfiles.values()),
         packages = ctx.attr.packages,
+        tool_packages = ctx.attr.tool_packages,
+        tool_runfiles = tool_runfiles,
     ))]
 
 ts_runtime_tools = rule(
@@ -61,8 +72,12 @@ ts_runtime_tools = rule(
             mandatory = True,
         ),
         "packages": attr.string_list(
-            doc = "npm package names. When set, only a program whose npm closure holds one of them gets the tools; " +
-                  "the others neither carry the variables nor depend on the tools' files.",
+            doc = "npm package names. When set, only a program whose npm closure holds one of them gets the tools " +
+                  "`tool_packages` does not name; the others neither carry the variables nor depend on the tools' files.",
+        ),
+        "tool_packages": attr.string_list_dict(
+            doc = "Environment variable name -> npm package names. A tool named here attaches by its own packages " +
+                  "instead of `packages`, so one heavy tool reaches only the programs that spawn it.",
         ),
     },
     doc = """Declares the executables launched programs spawn, as a toolchain of
@@ -80,7 +95,9 @@ ts_runtime_tools = rule(
         toolchain_type = "@rules_typescript//ts/toolchain:runtime_tools_type",
     )
 
-The tools are built for the target platform, as the JS runtime is.
+`tool_packages` scopes one tool by its own packages, for a tool only some
+programs spawn (docs/guides/runtime-tools.md). The tools are built for the
+target platform, as the JS runtime is.
 """,
 )
 
@@ -96,7 +113,7 @@ def program_runtime_tools(ctx, closure_names):
         ctx: the rule context; the rule declares the optional runtime tools type.
         closure_names: the npm package names of the program's closure, or a
             function returning them, called only when the toolchain names
-            `packages`.
+            `packages` or `tool_packages`.
 
     Returns:
         struct(tool_env = {name: FilesToRunProvider}, runfiles), or None.
@@ -104,9 +121,20 @@ def program_runtime_tools(ctx, closure_names):
     tools = get_runtime_tools(ctx)
     if tools == None or not tools.tool_env:
         return None
-    if tools.packages:
-        wanted = {name: True for name in tools.packages}
+    wants = {name: tools.tool_packages.get(name, tools.packages) for name in tools.tool_env}
+    wanted = {package: True for packages in wants.values() for package in packages}
+    held = {}
+    if wanted:
         names = closure_names() if type(closure_names) == "function" else closure_names
-        if not [name for name in names if name in wanted]:
-            return None
-    return struct(tool_env = tools.tool_env, runfiles = tools.runfiles)
+        held = {name: True for name in names if name in wanted}
+    selected = {
+        name: tool
+        for name, tool in tools.tool_env.items()
+        if not wants[name] or [package for package in wants[name] if package in held]
+    }
+    if not selected:
+        return None
+    return struct(
+        tool_env = selected,
+        runfiles = ctx.runfiles().merge_all([tools.tool_runfiles[name] for name in sorted(selected)]),
+    )
