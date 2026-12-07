@@ -22,6 +22,7 @@ load(
     _RuntimeToolsInfo = "RuntimeToolsInfo",
     _get_runtime_tools = "get_runtime_tools",
     _ts_runtime_tools = "ts_runtime_tools",
+    _ts_runtime_tools_set = "ts_runtime_tools_set",
 )
 load(
     "//ts/private:toolchain.bzl",
@@ -63,3 +64,5 @@ get_js_tool = _get_js_tool
 get_runtime_tools = _get_runtime_tools
 
 ts_runtime_tools = _ts_runtime_tools
+
+ts_runtime_tools_set = _ts_runtime_tools_set

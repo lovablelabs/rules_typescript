@@ -32,26 +32,47 @@ register_toolchains("//tools/compiler:compiler_toolchain")
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `tool_env` | `label_keyed_string_dict` | required | Executable labels mapped to environment variable names. Built for the target platform: the tool runs where the program runs |
-| `packages` | `string_list` | `[]` | npm package names. Set, only a program whose npm closure holds one of them gets the tools `tool_packages` does not name; the others carry neither the variables nor the tools' files, so a change to a tool reruns only the tests that can spawn it |
-| `tool_packages` | `string_list_dict` | `{}` | Environment variable name to npm package names. A tool named here attaches by its own packages instead of `packages`, so a heavy tool, such as a browser, reaches only the programs that can spawn it. A name `tool_env` does not set, or an empty list, is an analysis error |
+| `packages` | `string_list` | `[]` | npm package names. Set, only a program whose npm closure holds one of them gets the tools; the others carry neither the variables nor the tools' files, so a change to a tool reruns only the tests that can spawn it |
 
-A browser that only puppeteer and Playwright programs launch goes beside the
-tools every program gets:
+The rules declare the type optional: with nothing registered, programs run as
+before. One toolchain resolves per target, so a workspace registers one: a
+`ts_runtime_tools`, or a `ts_runtime_tools_set` of several.
+
+## Tools for Different Programs
+
+A `ts_runtime_tools_set` hands out several `ts_runtime_tools` together, each
+by its own `packages`. A browser that only puppeteer and Playwright programs
+launch then does not reach every program that gets `jq`:
 
 ```python
+load("@rules_typescript//ts/toolchain:defs.bzl", "ts_runtime_tools", "ts_runtime_tools_set")
+
 ts_runtime_tools(
+    name = "jq",
+    tool_env = {"//tools/jq": "JQ"},
+    packages = ["@acme/scripts"],
+)
+
+ts_runtime_tools(
+    name = "chrome",
+    tool_env = {"//tools/chrome": "CHROME_PATH"},
+    packages = ["@playwright/test", "puppeteer-core"],
+)
+
+ts_runtime_tools_set(
     name = "runtime_tools",
-    tool_env = {
-        "//tools/jq": "JQ",
-        "//tools/chrome": "CHROME_PATH",
-    },
-    tool_packages = {"CHROME_PATH": ["puppeteer-core", "@playwright/test"]},
+    tools = [":jq", ":chrome"],
+)
+
+toolchain(
+    name = "runtime_tools_toolchain",
+    toolchain = ":runtime_tools",
+    toolchain_type = "@rules_typescript//ts/toolchain:runtime_tools_type",
 )
 ```
 
-The rules declare the type optional: with nothing registered, programs run as
-before. One toolchain resolves per target, so one `ts_runtime_tools` lists
-every tool a workspace hands out.
+A program gets the tools of every member whose `packages` match it, or is
+empty. Two members that set the same variable fail analysis.
 
 ## What a Program Gets
 
@@ -65,7 +86,7 @@ every tool a workspace hands out.
 
 `TS_LAUNCHER_DUMP_CONFIG=1 bazel run //target` prints the resolved values.
 
-## Which Programs Match `packages` and `tool_packages`
+## Which Programs Match `packages`
 
 | Rule | The npm closure `packages` is matched against |
 |------|-----------------------------------------------|
@@ -81,8 +102,7 @@ test matches its own name when it reaches the member through the compiling
 target. The match is by package name, workspace members included. A program reaching
 the tool only through a package outside this closure -- one it loads by path
 -- gets no tools; name that package in `packages` too, or leave `packages`
-empty. `tool_packages` is matched against the same closure, so a scoped tool
-needs that package in its own list.
+empty.
 
 ## Platforms
 

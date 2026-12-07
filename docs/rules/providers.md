@@ -229,9 +229,9 @@ the member.
 
 ## Toolchain Contract
 
-`@rules_typescript//ts/toolchain:defs.bzl` exports twenty-one names: seven
+`@rules_typescript//ts/toolchain:defs.bzl` exports twenty-two names: seven
 toolchain type labels, six providers, seven accessors, and the
-`ts_runtime_tools` rule.
+`ts_runtime_tools` and `ts_runtime_tools_set` rules.
 
 ```python
 load(
@@ -257,6 +257,7 @@ load(
     "get_tools_toolchain",
     "get_tsgo_toolchain",
     "ts_runtime_tools",
+    "ts_runtime_tools_set",
 )
 ```
 
@@ -293,11 +294,8 @@ build and differ the moment `--platforms` does.
 | | `args_prefix` | `list of string` | Arguments placed before the entry script |
 | `RuntimeToolsInfo` | `tool_env` | `dict of string -> FilesToRunProvider` | Per environment variable, the executable whose absolute path the launcher sets it to |
 | | `runfiles` | `runfiles` | The executables and their runfiles |
-| | `packages` | `list of string` | npm package names a program's closure must hold to get the tools `tool_packages` does not name; empty, every program does |
-| | `tool_packages` | `dict of string -> list of string` | Per environment variable, the npm package names that attach its tool in place of `packages` |
-| | `tool_runfiles` | `dict of string -> runfiles` | Per environment variable, its executable and runfiles |
-
-`RuntimeToolsInfo` holds every tool. `program_runtime_tools` picks the ones a program gets by `packages` and `tool_packages`.
+| | `packages` | `list of string` | npm package names a program's closure must hold to get the tools; empty, every program does. A set's is empty: each group has its own |
+| | `groups` | `list of struct(tool_env, runfiles, packages)` | The tools by the packages that attach them: one group for a `ts_runtime_tools`, one per member for a `ts_runtime_tools_set` |
 
 A rule declares the types it needs and reads them through the accessors:
 
@@ -340,7 +338,7 @@ constrained on the exec platform; one source-built tools toolchain for the execu
 per platform in `NODE_PLATFORMS`, constrained on the target platform; and one
 Node tool toolchain per platform, constrained on the exec platform.
 `runtime_tools_type` has no instance there: a workspace declares one with
-`ts_runtime_tools` and registers it itself ([Runtime Tools
+`ts_runtime_tools` or `ts_runtime_tools_set` and registers it itself ([Runtime Tools
 ](../guides/runtime-tools.md)).
 
 Which compiler the tsgo toolchains hold is the `ts` extension's to say, and it

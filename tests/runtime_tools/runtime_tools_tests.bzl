@@ -109,16 +109,9 @@ def _invalid_name_impl(ctx):
 
 invalid_name_test = analysistest.make(_invalid_name_impl, expect_failure = True)
 
-def _unknown_tool_packages_impl(ctx):
+def _duplicate_name_impl(ctx):
     env = analysistest.begin(ctx)
-    asserts.expect_failure(env, "tool_packages names RT_TYPO, which tool_env does not set. Did you mean one of RT_PROBE_TOOL?")
+    asserts.expect_failure(env, "both set RT_PROBE_TOOL")
     return analysistest.end(env)
 
-unknown_tool_packages_test = analysistest.make(_unknown_tool_packages_impl, expect_failure = True)
-
-def _empty_tool_packages_impl(ctx):
-    env = analysistest.begin(ctx)
-    asserts.expect_failure(env, "tool_packages for RT_PROBE_TOOL is empty")
-    return analysistest.end(env)
-
-empty_tool_packages_test = analysistest.make(_empty_tool_packages_impl, expect_failure = True)
+duplicate_name_test = analysistest.make(_duplicate_name_impl, expect_failure = True)
