@@ -386,7 +386,7 @@ func TestListingCache_PatchRefusesWhatItDoesNotModel(t *testing.T) {
 		}, edit: map[string]string{
 			"app/package.json": `{"name":"app","exports":{"./b":"./src/lib/d.ts"}}`,
 		}},
-		{name: "exports changed under an import a package with an empty name resolves", start: map[string]string{
+		{name: "exports changed in a package.json with an empty name that an import resolves through", start: map[string]string{
 			"app/package.json": `{"name":"","exports":{"./b":"./src/b.ts"}}`,
 			"app/src/a.ts":     "import { b } from 'b';\nexport const a = b;\n",
 		}, edit: map[string]string{
