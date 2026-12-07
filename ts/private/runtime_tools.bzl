@@ -47,7 +47,10 @@ def _ts_runtime_tools_impl(ctx):
     tool_env = tool_env_executables(ctx.attr.tool_env)
     unknown = sorted([name for name in ctx.attr.tool_packages if name not in tool_env])
     if unknown:
-        fail("tool_packages names {}, which tool_env does not set".format(", ".join(unknown)))
+        fail("tool_packages names {}, which tool_env does not set. Did you mean one of {}?".format(
+            ", ".join(unknown),
+            ", ".join(sorted(tool_env)),
+        ))
     empty = sorted([name for name, packages in ctx.attr.tool_packages.items() if not packages])
     if empty:
         fail("tool_packages for {} is empty; remove it to attach the tool by packages".format(", ".join(empty)))
@@ -121,7 +124,11 @@ def program_runtime_tools(ctx, closure_names):
     tools = get_runtime_tools(ctx)
     if tools == None or not tools.tool_env:
         return None
-    wants = {name: tools.tool_packages.get(name, tools.packages) for name in tools.tool_env}
+
+    # A RuntimeToolsInfo built by another rule may predate the per-tool fields.
+    tool_packages = getattr(tools, "tool_packages", None) or {}
+    tool_runfiles = getattr(tools, "tool_runfiles", None)
+    wants = {name: tool_packages.get(name, tools.packages) for name in tools.tool_env}
     wanted = {package: True for packages in wants.values() for package in packages}
     held = {}
     if wanted:
@@ -134,7 +141,9 @@ def program_runtime_tools(ctx, closure_names):
     }
     if not selected:
         return None
+    if tool_runfiles == None:
+        return struct(tool_env = selected, runfiles = tools.runfiles)
     return struct(
         tool_env = selected,
-        runfiles = ctx.runfiles().merge_all([tools.tool_runfiles[name] for name in sorted(selected)]),
+        runfiles = ctx.runfiles().merge_all([tool_runfiles[name] for name in sorted(selected)]),
     )

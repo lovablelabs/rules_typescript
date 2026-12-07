@@ -111,7 +111,7 @@ invalid_name_test = analysistest.make(_invalid_name_impl, expect_failure = True)
 
 def _unknown_tool_packages_impl(ctx):
     env = analysistest.begin(ctx)
-    asserts.expect_failure(env, "tool_packages names RT_TYPO, which tool_env does not set")
+    asserts.expect_failure(env, "tool_packages names RT_TYPO, which tool_env does not set. Did you mean one of RT_PROBE_TOOL?")
     return analysistest.end(env)
 
 unknown_tool_packages_test = analysistest.make(_unknown_tool_packages_impl, expect_failure = True)
