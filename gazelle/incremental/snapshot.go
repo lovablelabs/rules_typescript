@@ -133,7 +133,8 @@ func entryLine(path string) string {
 }
 
 // ReadLine is the stat line of path, given info, an lstat of it; an install
-// marker's line is its content instead.
+// marker's line is its content instead, and a node_modules or scope directory's
+// is [moduleDirLine].
 func ReadLine(path string, info fs.FileInfo) string {
 	changed := ChangeTime(info)
 	if IgnoresCtime(path) {
@@ -144,12 +145,39 @@ func ReadLine(path string, info fs.FileInfo) string {
 		target, _ := os.Readlink(path)
 		line += " -> " + target
 	}
+	if info.IsDir() {
+		if line, ok := moduleDirLine(path, info); ok {
+			return line
+		}
+	}
 	if info.Mode().IsRegular() && installMarker(path) {
 		if sum, ok := markerSum(path, line); ok {
 			return fmt.Sprintf("%o %x", info.Mode(), sum)
 		}
 	}
 	return line
+}
+
+// moduleDirLine is the line of a node_modules directory, which says only that it
+// exists, or of a scope directory in one, which is its names: an install moves
+// their stat whenever it links any package in them.
+func moduleDirLine(path string, info fs.FileInfo) (string, bool) {
+	name := filepath.Base(path)
+	switch {
+	case name == "node_modules":
+		return fmt.Sprintf("%o dir", info.Mode()), true
+	case strings.HasPrefix(name, "@") && filepath.Base(filepath.Dir(path)) == "node_modules":
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			return "", false
+		}
+		h := sha256.New()
+		for _, entry := range entries {
+			fmt.Fprintf(h, "%s\n", entry.Name())
+		}
+		return fmt.Sprintf("%o names %x", info.Mode(), h.Sum(nil)), true
+	}
+	return "", false
 }
 
 // InstallMarkers are the files below the repository root that a pnpm install

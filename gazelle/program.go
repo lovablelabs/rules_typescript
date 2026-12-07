@@ -37,8 +37,11 @@ var tsgoRlocationpath string
 // paths relative to it and the compiler's libs under ../ or bundled:///.
 type program struct {
 	explainfiles.Listing
-	candidates  []resolutionCandidate
-	resolution  resolutionFacts
+	candidates []resolutionCandidate
+	resolution resolutionFacts
+	// modules are the node_modules entries tsgo looked at; typeRoots says its trace named the type roots.
+	modules     []string
+	typeRoots   bool
 	config      string
 	dir         string
 	refused     string
@@ -1126,7 +1129,8 @@ func programOfOutput(split *traceSplitter, subject string, args []string, runErr
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", subject, err)
 	}
-	p := &program{Listing: *l, candidates: candidates, resolution: *split.facts, config: subject}
+	p := &program{Listing: *l, candidates: candidates, resolution: *split.facts, config: subject,
+		modules: slices.Sorted(maps.Keys(split.modules)), typeRoots: split.typeRoots}
 	internProgram(p)
 	for i := range p.candidates {
 		candidate := &p.candidates[i]
