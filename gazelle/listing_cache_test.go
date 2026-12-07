@@ -386,6 +386,20 @@ func TestListingCache_PatchRefusesWhatItDoesNotModel(t *testing.T) {
 		}, edit: map[string]string{
 			"app/package.json": `{"name":"app","exports":{"./b":"./src/lib/d.ts"}}`,
 		}},
+		{name: "exports changed under an import a package with an empty name resolves", start: map[string]string{
+			"app/package.json": `{"name":"","exports":{"./b":"./src/b.ts"}}`,
+			"app/src/a.ts":     "import { b } from 'b';\nexport const a = b;\n",
+		}, edit: map[string]string{
+			"app/package.json": `{"name":"","exports":{"./b":"./src/lib/d.ts"}}`,
+		}},
+		{name: "types changed in the package.json of an ancestor directory an import names", start: map[string]string{
+			"app/src/lib/package.json": `{"types":"./one.ts"}`,
+			"app/src/lib/one.ts":       "export const one = 1;\n",
+			"app/src/lib/two.ts":       "export const two = 2;\n",
+			"app/src/lib/x/y.ts":       "export * from '..';\n",
+		}, edit: map[string]string{
+			"app/src/lib/package.json": `{"types":"./two.ts"}`,
+		}},
 		{name: "an added file importing a package an import type resolves with a resolution-mode", start: map[string]string{
 			"app/src/t.ts": "export type T = import('dual', { with: { 'resolution-mode': 'require' } }).X;\n",
 		}, edit: map[string]string{
