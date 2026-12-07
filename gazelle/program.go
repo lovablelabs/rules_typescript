@@ -86,6 +86,7 @@ type programStore struct {
 	protoIndex       *protoIndex
 	holdingIndex     *holdingIndex
 	prefetch         *listingPrefetch
+	parseScopes      *parseScopes
 	fullWalk         bool
 	manifests        map[string]*manifest
 	noLockSaid       bool

@@ -67,6 +67,11 @@ func (l *tsLang) RegisterFlags(fs *flag.FlagSet, _ string, c *config.Config) {
 	fs.StringVar(&listingInProcessMode, "ts_listing_inproc", "on",
 		"on: list in this process through the typescript-go linked in when tsgo is a release of the same TypeScript version, "+
 			"else through tsgo; verify: also list each through tsgo and fail on any difference; off: always list through tsgo")
+	// TODO: drop by default, and remove the flag, once it lowers peak RSS.
+	fs.BoolVar(&dropParsesOnLeave, "ts_drop_parses", false,
+		"drop each in-process parse once the walk has left the smallest directory that holds the file and the project of "+
+			"every listing that read it, a store package's file once it has left every project whose lockfile importer reaches the package, "+
+			"and not when the walk ends; a later listing parses the file again; off by default until it lowers peak RSS")
 	fs.StringVar(&parallelMode, "ts_parallel", "on",
 		"with -ts_listing_cache on a full recursive run, on: decode the cached listings on a worker pool ahead of the walk; "+
 			"off: decode each when the walk reaches it; verify: read each again when the walk reaches it and exit on any difference")
@@ -429,6 +434,7 @@ func (l *tsLang) GenerateRules(args language.GenerateArgs) language.GenerateResu
 	getConfig(args.Config).programs.ruleListsMayChange()
 	getConfig(args.Config).programs.touchPackage(args.Rel)
 	defer getConfig(args.Config).programs.touchPackage(args.Rel)
+	defer getConfig(args.Config).programs.parseScopes.leave(args.Rel)
 	res := generateRules(args)
 	tc := getConfig(args.Config)
 	s := tc.programs

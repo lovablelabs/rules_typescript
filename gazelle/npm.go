@@ -28,6 +28,8 @@ type npmLock struct {
 	names     map[string]bool
 	importers map[string]*pnpmImporter
 	members   map[string]string
+	// Under -ts_drop_parses, as pnpmPackageScopes has it.
+	packageScopes map[string]string
 	// Built on first use: members is complete once the lockfile is parsed.
 	memberLabels map[string]string
 }
@@ -47,6 +49,9 @@ func parseNpmLock(lines []string, manifestAt func(string) *manifest) *npmLock {
 		names:     parsePnpmLockNames(lines),
 		importers: parsePnpmImporters(lines),
 		members:   map[string]string{},
+	}
+	if dropParsesOnLeave {
+		l.packageScopes = pnpmPackageScopes(lines, l.importers)
 	}
 	linked := map[string]bool{}
 	for _, imp := range l.importers {
