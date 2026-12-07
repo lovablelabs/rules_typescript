@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/mikn/rules_typescript/gazelle/incremental"
 	"github.com/mikn/rules_typescript/ts/tools/explainfiles"
@@ -128,6 +129,29 @@ func TestListingCache_AnInstallListsAPackageTheListingMissed(t *testing.T) {
 	listed := l.list("app/tsconfig.json")
 	if l.runs != 2 || !slices.Contains(listed.Files, "app/node_modules/valibot/index.d.ts") {
 		t.Fatalf("the listing kept the package missing after an install (%d runs): %q", l.runs, listed.Files)
+	}
+}
+
+// pnpm rewrites its markers on every install, with the same bytes when nothing changed.
+func TestListingCache_AnInstallThatChangesNothingKeepsTheListing(t *testing.T) {
+	files := patchFixture()
+	files["node_modules/.modules.yaml"] = "layoutVersion: 5\nincluded: {}\n"
+	files["node_modules/.pnpm/lock.yaml"] = "lockfileVersion: '9.0'\n"
+	l := newListingRuns(t, files)
+	l.list("app/tsconfig.json")
+	future := time.Now().Add(time.Hour)
+	for _, marker := range installMarkers {
+		path := filepath.Join(l.root, marker)
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		writeWorkspace(t, l.root, map[string]string{marker: files[marker]})
+		if err := os.Chtimes(path, future, future); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if l.list("app/tsconfig.json"); l.runs != 1 {
+		t.Errorf("an install that rewrote its markers with the same bytes listed the program again (%d runs): %v", l.runs, lastPatchRefusal.Load())
 	}
 }
 
