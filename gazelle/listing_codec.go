@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"sync"
 	"unsafe"
 
@@ -18,7 +20,7 @@ import (
 )
 
 // listingFormat opens every listing cache file: a file of another format is a miss.
-const listingFormat = "rules_typescript listing cache 4\n"
+const listingFormat = "rules_typescript listing cache 5\n"
 
 // A field added to an encoded struct breaks these conversions until the codec writes it.
 var (
@@ -39,7 +41,9 @@ var (
 		FilesList             []string
 		StaleDiagnostics      bool
 		Refused               string
+		Scopes                map[string]scopeFacts
 	}{})
+	_ = scopeFacts(struct{ Name, Type, Exports string }{})
 	_ = cachedCandidate(struct {
 		From, Specifier, Path string
 		File, Metadata        bool
@@ -279,6 +283,14 @@ func (e *listingEncoder) rest(l *cachedListing) {
 	e.strings(l.Unmatched)
 	e.bool(l.StaleDiagnostics)
 	e.string(l.Refused)
+	scopes := slices.Sorted(maps.Keys(l.Scopes))
+	e.uint(uint64(len(scopes)))
+	for _, file := range scopes {
+		e.string(file)
+		e.string(l.Scopes[file].Name)
+		e.string(l.Scopes[file].Type)
+		e.string(l.Scopes[file].Exports)
+	}
 }
 
 type listingDecoder struct {
@@ -626,4 +638,11 @@ func (d *listingDecoder) rest(l *cachedListing) {
 	l.Unmatched = d.strings()
 	l.StaleDiagnostics = d.bool()
 	l.Refused = d.string()
+	if n := d.length(); n > 0 {
+		l.Scopes = make(map[string]scopeFacts, min(n, maxPrealloc))
+		for range n {
+			file := d.string()
+			l.Scopes[file] = scopeFacts{Name: d.string(), Type: d.string(), Exports: d.string()}
+		}
+	}
 }

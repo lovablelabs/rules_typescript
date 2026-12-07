@@ -30,6 +30,7 @@ go_library(
         "listing_codec.go",
         "listing_patch.go",
         "listing_predecode.go",
+        "listing_scope.go",
         "manifest.go",
         "npm.go",
         "owner.go",
