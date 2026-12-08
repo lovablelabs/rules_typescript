@@ -2,7 +2,7 @@
 
 load("@gazelle//:def.bzl", "gazelle")
 load("@npm//:defs.bzl", "npm_virtual_store")
-load("@rules_typescript//ts:defs.bzl", "ts_compile", "ts_pnpm")
+load("@rules_typescript//ts:defs.bzl", "ts_compile", "ts_config", "ts_pnpm")
 
 # gazelle:exclude lint_fixture
 
@@ -17,7 +17,7 @@ npm_virtual_store(name = "node_modules/.pnpm")
 ts_pnpm(name = "pnpm")
 
 # MODULE.bazel's ts.lint() names it; every target in this workspace lints
-# under its no-var rule.
+# under its no-var and import/no-cycle rules.
 exports_files(["oxlint.json"])
 
 # `var` violates that rule, so building this target must fail: the runner
@@ -27,4 +27,30 @@ ts_compile(
     srcs = ["lint_fixture/violations.ts"],
     emit = True,  # keep
     tags = ["manual"],
+)
+
+ts_compile(
+    name = "cycle_rel",
+    srcs = [
+        "lint_fixture/cycle_rel/a.ts",
+        "lint_fixture/cycle_rel/b.ts",
+    ],
+    emit = True,  # keep
+    tags = ["manual"],
+)
+
+ts_config(
+    name = "cycle_paths_tsconfig",
+    src = "lint_fixture/cycle_paths/tsconfig.json",
+)
+
+ts_compile(
+    name = "cycle_paths",
+    srcs = [
+        "lint_fixture/cycle_paths/a.ts",
+        "lint_fixture/cycle_paths/b.ts",
+    ],
+    emit = True,  # keep
+    tags = ["manual"],
+    tsconfig = ":cycle_paths_tsconfig",
 )
