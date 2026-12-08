@@ -114,13 +114,13 @@ def program_inputs(tsconfig, srcs, chain, dep_dts, npm_files, extra = [], tool_f
         transitive = [dep_dts, npm_files, tool_files],
     )
 
-def _run_tsgo(ctx, run_args, inputs, outputs, mnemonic, checkers, tools = []):
+def _run_tsgo(ctx, run_args, inputs, outputs, mnemonic, checkers, tools = [], extra_inputs = None):
     requirements = {}
     if checkers > 0:
         run_args.add("--checkers", str(checkers))
         requirements["cpu:{}".format(checkers)] = ""
     ctx.actions.run(
-        inputs = inputs,
+        inputs = inputs if extra_inputs == None else depset(transitive = [inputs, extra_inputs]),
         outputs = outputs,
         tools = tools,
         executable = get_tools_toolchain(ctx).tsaction,
@@ -186,6 +186,9 @@ def tsgo_check(
         ownership,
         checkers,
         check = None,
+        lint = None,
+        lint_srcs = [],
+        views = False,
         runtime_scopes = [],
         generated_srcs = [],
         inherited_importers = []):
@@ -221,6 +224,36 @@ def tsgo_check(
     if ctx.file.tsconfig:
         run_args.add(ctx.file.tsconfig, format = "-tsconfig=%s")
     run_args.add(stamp, format = "-stamp=%s")
+    # The lint reads the type program this action already lays out, so it runs
+    # here as a second command rather than staging the same inputs again.
+    lint_stamp = None
+    lint_inputs = []
+    lint_tools = []
+    if lint:
+        lint_stamp = ctx.actions.declare_file("{}.tslint".format(ctx.label.name))
+        lint_config_files = [lint.config] if lint.config else []
+        run_args.add_all(
+            depset(lint_config_files, transitive = [lint.data]),
+            map_each = source_path,
+            format_each = "-copy=%s",
+            expand_directories = False,
+        )
+        if views:
+            run_args.add_all(lint.links, format_each = "-runtime_link=%s")
+        for name, tool in lint.tool_env.items():
+            run_args.add(tool.executable, format = "-tool-env=" + name + "=%s")
+        run_args.add(lint_stamp, format = "-also-stamp=%s")
+        run_args.add(lint.binary.executable, format = "-also=%s")
+        if lint.config:
+            run_args.add(lint.config, format = "-also=%s")
+            run_args.add("-also=--config=" + lint.config.path)
+        if lint.fail_on_warnings:
+            run_args.add("-also=--max-warnings=0")
+        for arg in lint.args:
+            run_args.add("-also=" + arg.replace("{tsconfig}", tsconfig.path if tsconfig else ""))
+        run_args.add_all(lint_srcs, format_each = "-also=%s")
+        lint_inputs = lint_config_files
+        lint_tools = [lint.binary] + lint.tool_env.values()
     run_args.add("--")
     tools = []
     if check and check.binary:
@@ -247,9 +280,10 @@ def tsgo_check(
             [ownership] + scope_inputs,
             tool_files = tool_files,
         ),
-        [stamp],
+        [stamp] + ([lint_stamp] if lint_stamp else []),
         "TsgoCheck",
         checkers,
-        tools = tools,
+        tools = tools + lint_tools,
+        extra_inputs = depset(lint_inputs, transitive = [lint.data] if lint else []),
     )
-    return stamp
+    return [stamp, lint_stamp] if lint_stamp else [stamp]

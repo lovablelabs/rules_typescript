@@ -27,7 +27,7 @@ func runTsgo(args []string) error {
 	absoluteCopyArgs := flags.Bool("absolute-copy-args", false, "pass copied file arguments as absolute paths")
 	verifyCopies := flags.Bool("verify-copies", false, "fail if the tool changes a copied input")
 	discoverConfig := flags.String("discover-tsconfig", "", "generated program config exposed to tools that discover tsconfig.json beside sources")
-	var sources, copies, importers, inherited, runtimeLinks, overlays, manifests, toolEnv, runtimeScopes stringList
+	var sources, copies, importers, inherited, runtimeLinks, overlays, manifests, toolEnv, runtimeScopes, also stringList
 	var editor actionConfig
 	flags.StringVar(&editor.out, "editor-config", "", "compiler project to project for the editor")
 	flags.StringVar(&editor.baseline, "editor-baseline", "", "compiler baseline options")
@@ -66,6 +66,8 @@ func runTsgo(args []string) error {
 		"the target's tsconfig.json; with -check, an own src the listing "+
 			"lacks that its chain's exclude names fails the step")
 	stamp := flags.String("stamp", "", "file to create when tsgo exits 0")
+	alsoStamp := flags.String("also-stamp", "", "file to create when the -also command exits 0")
+	flags.Var(&also, "also", "an argument of a second command run in the same program root, after the first (repeatable)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -122,35 +124,44 @@ func runTsgo(args []string) error {
 		}
 	}
 
-	tool, err := filepath.Abs(cmdline[0])
-	if err != nil {
-		return err
-	}
-	cmdline = append([]string{tool}, cmdline[1:]...)
 	projected := make(map[string]string, len(sources))
 	for _, source := range sources {
 		projected[source] = compilerPath(source)
 	}
-	for i := 1; i < len(cmdline); i++ {
-		if logical, ok := projected[cmdline[i]]; ok {
-			cmdline[i] = logical
+	resolve := func(argv []string) ([]string, error) {
+		tool, err := filepath.Abs(argv[0])
+		if err != nil {
+			return nil, err
 		}
+		return append([]string{tool}, argv[1:]...), nil
 	}
+	cmdline, err = resolve(cmdline)
+	if err != nil {
+		return err
+	}
+	absolute := map[string]string{}
 	if *absoluteCopyArgs {
-		paths := make(map[string]string, len(copies))
 		for _, file := range copies {
-			absolute, err := filepath.Abs(filepath.Join(*root, filepath.FromSlash(file)))
+			at, err := filepath.Abs(filepath.Join(*root, filepath.FromSlash(file)))
 			if err != nil {
 				return err
 			}
-			paths[file] = absolute
+			absolute[file] = at
 		}
-		for i := 1; i < len(cmdline); i++ {
-			if absolute, ok := paths[cmdline[i]]; ok {
-				cmdline[i] = absolute
+	}
+	// A declared input reaches a tool as its logical path, and a copied one as
+	// the real file the copy made, so both commands take the same rewriting.
+	rewrite := func(argv []string) {
+		for i := 1; i < len(argv); i++ {
+			if logical, ok := projected[argv[i]]; ok {
+				argv[i] = logical
+			}
+			if at, ok := absolute[argv[i]]; ok {
+				argv[i] = at
 			}
 		}
 	}
+	rewrite(cmdline)
 
 	env := make([]string, 0, len(toolEnv))
 	for _, binding := range toolEnv {
@@ -172,8 +183,32 @@ func runTsgo(args []string) error {
 	} else {
 		err = checkedRun(*root, cmdline, own, chain, *project, env...)
 	}
+	// The second command shares the program root the first laid out. It runs
+	// even when the first failed, so one action reports what two reported.
+	var alsoErr error
+	if len(also) > 0 {
+		alsoCmd, resolveErr := resolve(also)
+		if resolveErr != nil {
+			return resolveErr
+		}
+		rewrite(alsoCmd)
+		alsoErr = runToolIn(*root, os.Stdout, alsoCmd, env...)
+		if alsoErr != nil {
+			alsoErr = fmt.Errorf("lint: %w", alsoErr)
+		} else if *alsoStamp != "" {
+			if writeErr := os.WriteFile(*alsoStamp, nil, 0o644); writeErr != nil {
+				return writeErr
+			}
+		}
+	}
 	if err != nil {
-		return err
+		if alsoErr != nil {
+			return fmt.Errorf("check: %w\n%w", err, alsoErr)
+		}
+		return fmt.Errorf("check: %w", err)
+	}
+	if alsoErr != nil {
+		return alsoErr
 	}
 	if *verifyCopies {
 		for _, file := range copies {

@@ -1285,6 +1285,17 @@ def compile_program(
                 if dep.link and any([not file.is_source for file in dep.sources.to_list()])
             ]),
         )
+    # The lint shares the check's program root when it lays out the same one.
+    # Under type views both inherit exactly the chain's outside importers, and
+    # the config's own importers reach it as runtime links; without views the
+    # lint inherits those importers too, which the check does not stage.
+    merged_lint = None
+    if lint.binary and check_srcs and program_srcs and (type_views or not [
+        directory
+        for directory in lint.importers
+        if directory not in type_importers
+    ]):
+        merged_lint = lint
     if program_srcs:
         if emit and compile_srcs:
             emit_action(
@@ -1351,8 +1362,11 @@ def compile_program(
             npm_reachable = npm_reachable,
             views = type_views,
         )
-        validation_outputs.append(tsgo_check(
+        validation_outputs.extend(tsgo_check(
             ctx,
+            lint = merged_lint,
+            lint_srcs = check_srcs if merged_lint else [],
+            views = type_views,
             tsgo = tsgo,
             tsconfig = tsconfig,
             importers = type_importers,
@@ -1415,7 +1429,7 @@ def compile_program(
         )
         validation_outputs.append(stamp)
 
-    if lint.binary and check_srcs:
+    if lint.binary and check_srcs and not merged_lint:
         validation_outputs.append(lint_action(
             ctx,
             lint = lint,
