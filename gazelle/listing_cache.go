@@ -55,7 +55,7 @@ func listingNameSkipped(name string) bool {
 	return name == "node_modules" || isProjection(name)
 }
 
-// installMarkers stand for node_modules, which the probes a listing keeps skip.
+// installMarkers stand for node_modules in a listing whose node_modules entries do not, see [moduleReads].
 var installMarkers = incremental.InstallMarkers
 
 var listingHits, listingAbsent, listingStale atomic.Int64
@@ -515,8 +515,15 @@ func saveListing(id listingID, repoRoot, subject string, args []string, p *progr
 			entry.Reads = append(entry.Reads, abs(file))
 		}
 	}
-	for _, marker := range installMarkers {
-		entry.Reads = append(entry.Reads, abs(marker))
+	// tsgo traces no lookup of a package a config extends.
+	if modules, ok := moduleReads(repoRoot, p, args, project); ok && !entry.PackageExtends {
+		for _, module := range modules {
+			entry.Reads = append(entry.Reads, abs(module))
+		}
+	} else {
+		for _, marker := range installMarkers {
+			entry.Reads = append(entry.Reads, abs(marker))
+		}
 	}
 	slices.Sort(entry.Reads)
 	entry.Reads = slices.Compact(entry.Reads)
@@ -533,6 +540,74 @@ func saveListing(id listingID, repoRoot, subject string, args []string, p *progr
 		return
 	}
 	writeListingAsync(filepath.Join(listingCacheDir, id.key), &entry)
+}
+
+// moduleReads are the node_modules entries p's resolution looked at, which stand for
+// everything it found under them; ok is false when they may not.
+//
+// An entry stands for its package when it is absent, a node_modules or scope
+// directory, a link to a first-party directory, or a link into pnpm's global
+// virtual store, whose directory names hash the package's whole dependency graph
+// and so never change in place. Type roots enumerated for types "*" are read as
+// the scope directories they are.
+func moduleReads(repoRoot string, p *program, args []string, project *tsconfig.Resolved) ([]string, bool) {
+	if project != nil && project.Types != nil && slices.ContainsFunc(*project.Types, typesAll) && !p.typeRoots {
+		return nil, false
+	}
+	for i, arg := range args {
+		if arg == "--types" && i+1 < len(args) && slices.ContainsFunc(strings.Split(args[i+1], ","), typesAll) && !p.typeRoots {
+			return nil, false
+		}
+	}
+	for _, module := range p.modules {
+		path := filepath.Join(repoRoot, filepath.FromSlash(module))
+		info, err := os.Lstat(path)
+		switch {
+		case err != nil:
+			if !errors.Is(err, fs.ErrNotExist) {
+				return nil, false
+			}
+		case info.Mode()&fs.ModeSymlink != 0:
+			target, err := os.Readlink(path)
+			if err != nil {
+				return nil, false
+			}
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(path), target)
+			}
+			rel, err := filepath.Rel(repoRoot, target)
+			if !globalStoreLink(target) && (err != nil || !firstParty(filepath.ToSlash(rel))) {
+				return nil, false
+			}
+		case info.IsDir() && (filepath.Base(path) == "node_modules" || strings.HasPrefix(filepath.Base(path), "@")):
+		default:
+			return nil, false
+		}
+	}
+	return p.modules, true
+}
+
+func typesAll(t string) bool { return strings.TrimSpace(t) == "*" }
+
+// globalStoreLink says target is a package in pnpm's global virtual store:
+// links/<scope>/<name>/<version>/<graph hash>/node_modules/<name>. A local
+// directory's version segment is "directory", and its files can change in place.
+func globalStoreLink(target string) bool {
+	segments := strings.Split(filepath.ToSlash(target), "/")
+	for i, segment := range segments {
+		if segment == "links" && i+6 <= len(segments) && segments[i+3] != "directory" && graphHash(segments[i+4]) && segments[i+5] == "node_modules" {
+			return true
+		}
+	}
+	return false
+}
+
+func graphHash(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
 }
 
 // absolutePaths holds, per root, each repository-relative path's absolute one: listings name the same files.

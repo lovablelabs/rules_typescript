@@ -165,11 +165,60 @@ type traceSplitter struct {
 	// The paths pattern and substitution whose candidate the next candidate line announces.
 	pattern, substitution, substituted string
 	rels                               *sync.Map
+	// modules are the node_modules entries in the repository the resolution looked at, see [nodeModulesEntry].
+	modules map[string]bool
+	// typeRoots says a type reference directive's trace named its type roots.
+	typeRoots bool
 }
 
 func newTraceSplitter(root string, facts *resolutionFacts) *traceSplitter {
 	rels, _ := outsideRels.LoadOrStore(root, &sync.Map{})
-	return &traceSplitter{root: root, under: filepath.Clean(root) + string(filepath.Separator), facts: facts, rels: rels.(*sync.Map)}
+	return &traceSplitter{root: root, under: filepath.Clean(root) + string(filepath.Separator), facts: facts, rels: rels.(*sync.Map), modules: map[string]bool{}}
+}
+
+// noteModules keeps the node_modules entry of each repository path quoted in line;
+// a type reference directive's trace quotes its type roots as one comma-separated list.
+func (t *traceSplitter) noteModules(line string) {
+	if strings.Contains(line, "root directory '") {
+		t.typeRoots = true
+	}
+	for rest := line; ; {
+		i := strings.IndexByte(rest, '\'')
+		if i < 0 {
+			return
+		}
+		j := strings.IndexByte(rest[i+1:], '\'')
+		if j < 0 {
+			return
+		}
+		for value := range strings.SplitSeq(rest[i+1:i+1+j], ",") {
+			if strings.HasPrefix(value, t.under) {
+				if entry := nodeModulesEntry(filepath.ToSlash(value[len(t.under):])); entry != "" && !t.modules[entry] {
+					t.modules[strings.Clone(entry)] = true
+				}
+			}
+		}
+		rest = rest[i+j+2:]
+	}
+}
+
+// nodeModulesEntry is what decides how rel, a repository path, resolves under its
+// first node_modules: the package it names, its scope directory, or the node_modules
+// directory itself; "" when rel is under no node_modules.
+func nodeModulesEntry(rel string) string {
+	segments := strings.Split(rel, "/")
+	i := slices.Index(segments, "node_modules")
+	if i < 0 {
+		return ""
+	}
+	n := i + 1
+	if n < len(segments) {
+		n++
+		if strings.HasPrefix(segments[i+1], "@") && n < len(segments) {
+			n++
+		}
+	}
+	return strings.Join(segments[:n], "/")
 }
 
 // outsideRels holds, per root, the relative path of each path the fast path of
@@ -198,6 +247,9 @@ func (t *traceSplitter) relative(value string) (string, error) {
 func (t *traceSplitter) line(raw string) error {
 	facts := t.facts
 	line := strings.TrimRight(raw, "\r\n")
+	if strings.Contains(line, "node_modules") {
+		t.noteModules(line)
+	}
 	if strings.HasPrefix(line, "========") {
 		var start, typeStart []string
 		if strings.HasPrefix(line, "======== Resolving module '") {

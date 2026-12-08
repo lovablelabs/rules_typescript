@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/gob"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -112,7 +113,7 @@ func TestListingCache_AHardLinkToAPackageFileKeepsTheListing(t *testing.T) {
 	}
 }
 
-// The listing's probes skip node_modules, so the install is what says a package appeared.
+// A package installed where the listing found none lists the program again.
 func TestListingCache_AnInstallListsAPackageTheListingMissed(t *testing.T) {
 	l := newListingRuns(t, map[string]string{
 		"app/package.json":           `{"name":"app"}`,
@@ -152,6 +153,61 @@ func TestListingCache_AnInstallThatChangesNothingKeepsTheListing(t *testing.T) {
 	}
 	if l.list("app/tsconfig.json"); l.runs != 1 {
 		t.Errorf("an install that rewrote its markers with the same bytes listed the program again (%d runs): %v", l.runs, lastPatchRefusal.Load())
+	}
+}
+
+// pnpm 11 links each package from its global virtual store, whose directory names
+// hash the package's dependency graph; an install moves only the links that changed.
+func TestListingCache_ALockfileChangeRelistsOnlyAProgramWhosePackageMoved(t *testing.T) {
+	store := t.TempDir()
+	storePackage := func(name, version, hash, types string) string {
+		dir := filepath.Join(store, "links", "@", name, version, strings.Repeat(hash, 64), "node_modules", name)
+		writeWorkspace(t, dir, map[string]string{
+			"package.json": fmt.Sprintf(`{"name":%q,"version":%q,"types":"index.d.ts"}`, name, version),
+			"index.d.ts":   types,
+		})
+		return dir
+	}
+	l := newListingRuns(t, map[string]string{
+		"app/package.json":             `{"name":"app"}`,
+		"app/tsconfig.json":            patchFixtureConfig,
+		"app/src/a.ts":                 "import { v } from 'valibot';\nexport const a = v;\n",
+		"node_modules/.modules.yaml":   "layoutVersion: 5\nincluded: {}\n",
+		"node_modules/.pnpm/lock.yaml": "lockfileVersion: '9.0'\n",
+	})
+	link := func(name, target string) {
+		path := filepath.Join(l.root, "app/node_modules", name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	install := func(lock string) {
+		writeWorkspace(t, l.root, map[string]string{"node_modules/.pnpm/lock.yaml": lock})
+	}
+	link("valibot", storePackage("valibot", "1.0.0", "a", "export declare const v: number;\n"))
+	link("zod", storePackage("zod", "3.0.0", "b", "export declare const z: number;\n"))
+	l.list("app/tsconfig.json")
+
+	link("zod", storePackage("zod", "3.1.0", "c", "export declare const z: string;\n"))
+	install("lockfileVersion: '9.0'\n# zod 3.1.0\n")
+	if l.list("app/tsconfig.json"); l.runs != 1 {
+		t.Fatalf("a lockfile change to a package the program does not import listed it again (%d runs): %v", l.runs, lastPatchRefusal.Load())
+	}
+
+	link("valibot", storePackage("valibot", "1.1.0", "d", "export declare const v: string;\n"))
+	install("lockfileVersion: '9.0'\n# valibot 1.1.0\n")
+	listed := l.list("app/tsconfig.json")
+	if l.runs != 2 {
+		t.Fatalf("a lockfile change to a package the program imports kept its listing (%d runs)", l.runs)
+	}
+	if diff := listingDifference(listed, l.fresh("app/tsconfig.json")); diff != "" {
+		t.Errorf("the listing differs from tsgo's:\n%s", diff)
 	}
 }
 

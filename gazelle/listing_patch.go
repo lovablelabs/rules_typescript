@@ -678,7 +678,7 @@ func (t *patcher) patch(subject string) *program {
 	for _, rel := range slices.Sorted(maps.Keys(changedLines)) {
 		now := changedLines[rel][1]
 		if !t.files[rel] {
-			if slices.Contains(installMarkers, rel) {
+			if slices.Contains(installMarkers, rel) || !firstParty(rel) {
 				t.fail("an install changed node_modules")
 				return nil
 			}

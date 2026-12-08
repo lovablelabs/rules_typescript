@@ -620,7 +620,8 @@ func (s *programStore) prehash(generated []generatedPackage) (map[*program][sha2
 	return programs, rules
 }
 
-// programDigest leaves out bySource, byImporter, moduleEdges, byDir and sourceDirIx, indexes built on first use.
+// programDigest leaves out bySource, byImporter, moduleEdges, byDir and sourceDirIx, indexes built on first use,
+// and modules and typeRoots, which only decide the reads the listing cache keeps.
 func programDigest(p *program) [sha256.Size]byte {
 	d := newHasher()
 	d.listing(&p.Listing)

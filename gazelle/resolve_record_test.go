@@ -310,7 +310,7 @@ func TestResolveRecord_StateDigestClassifiesEveryField(t *testing.T) {
 			"manifests", "noLockSaid"}, []string{"memo", "protoIndex", "holdingIndex", "prefetch", "resolution", "importFacts", "buildFacts", "early", "frozen", "prerefreshed", "ownerBuildFiles"}},
 		{reflect.TypeFor[emissionGraph](), []string{"roots", "outputs", "rules", "files", "lock"},
 			[]string{"stored", "storedAt", "versions", "epoch", "listEpoch", "outputsGeneration", "rulesGeneration", "outputIndex", "registered", "crawled", "crawledTargets", "crawledDirs", "crawledMisses", "readers", "crawl", "pendingDisabled", "crawledLock", "touchedDirs", "lastTouched"}},
-		{reflect.TypeFor[program](), []string{"Listing", "candidates", "resolution", "config", "dir", "refused", "manifest", "key"}, []string{"bySource", "byImporter", "moduleEdges", "byDir", "sourceDirIx"}},
+		{reflect.TypeFor[program](), []string{"Listing", "candidates", "resolution", "config", "dir", "refused", "manifest", "key"}, []string{"bySource", "byImporter", "moduleEdges", "byDir", "sourceDirIx", "modules", "typeRoots"}},
 		{reflect.TypeFor[resolutionFacts](), []string{"Kinds", "RelativeTargets", "RootDirs", "Substitutions", "SubstitutionTargets"}, nil},
 		{reflect.TypeFor[programInput](), []string{"config", "program", "discoveryErr", "refresh"}, nil},
 		{reflect.TypeFor[tsConfig](), []string{"protos", "protoIdentities", "protoEnabled", "foreignManifest", "updateOnly", "programs", "lock", "lockLoaded"}, nil},
