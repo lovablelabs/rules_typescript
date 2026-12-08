@@ -545,7 +545,7 @@ def compile_program(
     ts_test rule's; `declarations = False` declares no .d.ts and registers
     no declaration emit, a test's program.
     """
-    emit = ctx.attr.emit
+    emit = ctx.attr.emit or (declarations and not package_program and ctx.attr._declaration_boundary[BuildSettingInfo].value)
     declarations = declarations and emit
     pkg = ctx.label.package
 
@@ -1695,6 +1695,7 @@ for all of them but Node16/NodeNext.""",
         providers = [LintConfigInfo],
     ),
     "_declarations": attr.label(default = Label("//ts:declarations")),
+    "_declaration_boundary": attr.label(default = Label("//ts:declaration_boundary")),
     "_source_map": attr.label(default = Label("//ts:source_map")),
     "_declaration_map": attr.label(default = Label("//ts:declaration_map")),
     "_lib_check": attr.label(default = Label("//ts:lib_check")),

@@ -26,6 +26,13 @@ string_flag(
     ],
 )
 
+# Every ts_compile emits, so a dependent checks against its declarations, not its sources.
+bool_flag(
+    name = "declaration_boundary",
+    build_setting_default = False,
+    scope = "target",
+)
+
 # A .js.map beside every .js oxc writes; off for a build whose bundler makes
 # its own.
 bool_flag(
