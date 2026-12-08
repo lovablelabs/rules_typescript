@@ -34,6 +34,7 @@ def emit_action(
         es_modules = False,
         runtime_scopes = [],
         declarations_only = False,
+        declarations_unchecked = False,
         declaration_map = False,
         checkers = 0,
         generated_srcs = [],
@@ -68,6 +69,8 @@ def emit_action(
         args.add("-es_modules")
     if declarations_only:
         args.add("-declarations_only")
+    if declarations_unchecked:
+        args.add("-declarations_unchecked")
     if declaration_map:
         args.add("-declaration_map")
     if checkers > 0:

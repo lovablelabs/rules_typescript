@@ -549,10 +549,13 @@ def compile_program(
 
     # A declaration boundary without emit: dependents read tsgo's .d.ts, runtimes keep the sources.
     boundary = declarations and not emit and not package_program and ctx.attr._declaration_boundary[BuildSettingInfo].value
-    declarations = declarations and (emit or boundary)
     pkg = ctx.label.package
 
     compile_srcs, js_srcs, passthrough_dts, data_srcs = _classify_srcs(ctx)
+
+    # Generated sources, such as proto codegen, can have several owners in one package; they stay sources.
+    boundary = boundary and all([src.is_source for src in compile_srcs + js_srcs])
+    declarations = declarations and (emit or boundary)
     oxc = get_oxc_toolchain(ctx) if emit and compile_srcs else None
 
     dep_npm_package_sets = []
@@ -1407,6 +1410,7 @@ def compile_program(
                 emit_dts = False,
                 declared_module = declared_module,
                 declarations_only = True,
+                declarations_unchecked = boundary,
                 declaration_map = declaration_map,
                 checkers = checkers,
             )

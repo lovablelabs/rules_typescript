@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
@@ -23,6 +24,7 @@ type emitConfig struct {
 	overlays, manifests, runtimeScopes stringList
 	sourceMap, declarations, esModules bool
 	declarationsOnly, declarationMap   bool
+	unchecked                          bool
 	checkers                           int
 	srcs                               []string
 }
@@ -62,6 +64,8 @@ func runEmit(args []string) error {
 		"emit a .d.ts beside every .js, with isolated declarations")
 	flags.BoolVar(&e.declarationsOnly, "declarations_only", false, "emit checked declarations from the complete program")
 	flags.BoolVar(&e.declarationMap, "declaration_map", false, "emit declaration maps")
+	flags.BoolVar(&e.unchecked, "declarations_unchecked", false,
+		"with -declarations_only, emit declarations without checking: the target's TsgoCheck reports its errors")
 	flags.IntVar(&e.checkers, "checkers", 0, "declaration checker threads")
 	flags.BoolVar(&e.esModules, "es_modules", false,
 		"emit ES modules whatever the options' module: oxc's transform")
@@ -198,7 +202,7 @@ func (e *emitConfig) tsgoEmit(groups map[string][]string, o oxcOptions) error {
 		return err
 	}
 	cmdline := []string{tsgo, "--project", e.tsconfig}
-	if !e.declarationsOnly {
+	if !e.declarationsOnly || e.unchecked {
 		cmdline = append(cmdline, "--noCheck")
 	}
 	cmdline = append(cmdline,
@@ -209,14 +213,20 @@ func (e *emitConfig) tsgoEmit(groups map[string][]string, o oxcOptions) error {
 		"--inlineSources", fmt.Sprint(e.sourceMap),
 		"--outDir", scratchOut, "--rootDir", rootDirFlag(root),
 	)
-	if e.declarationsOnly {
+	if e.declarationsOnly && !e.unchecked {
 		cmdline = append(cmdline, "--noEmitOnError")
+	}
+	if e.declarationsOnly {
 		if e.checkers > 0 {
 			cmdline = append(cmdline, "--checkers", fmt.Sprint(e.checkers))
 		}
 	}
 	if err := runToolIn(programRoot, os.Stdout, cmdline); err != nil {
-		return err
+		var exit *exec.ExitError
+		if !e.unchecked || !errors.As(err, &exit) {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "tsaction: declarations emitted despite diagnostics: %v\n", err)
 	}
 	for _, inputRoot := range roots {
 		for _, src := range groups[inputRoot] {
