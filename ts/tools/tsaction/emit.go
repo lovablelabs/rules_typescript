@@ -238,6 +238,11 @@ func (e *emitConfig) tsgoEmit(groups map[string][]string, o oxcOptions) error {
 					err = moveMap(from, to, src, e.declarationsOnly)
 				} else {
 					err = moveFile(from, to)
+					if err != nil && e.unchecked {
+						// tsgo writes no declaration for a file with declaration errors; a stub keeps dependents building.
+						fmt.Fprintf(os.Stderr, "tsaction: declaration stub for %s\n", src)
+						err = os.WriteFile(to, []byte("export {};\n"), 0o644)
+					}
 				}
 				if err != nil {
 					return err
