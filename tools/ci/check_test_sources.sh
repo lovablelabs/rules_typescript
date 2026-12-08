@@ -52,9 +52,11 @@ tests/vitest/reads_report/reads_report.test.ts
 # Analysis-only fixture: the action_lines tests inspect scoped_test's program and
 # native view; running it adds nothing they assert.
 tests/compile_layout/nested_scope/a/b/c/z.test.ts
-# Runs under ts_test_spawns_tool_test, which transitions it onto the test-only
-# runtime tools toolchain; untransitioned it has no tool to spawn.
+# Run under ts_test_spawns_tool_test and ts_test_spawns_scoped_tool_test, which
+# transition them onto the test-only runtime tools toolchain; untransitioned they
+# have no tool to spawn.
 tests/runtime_tools/spawn.test.ts
+tests/runtime_tools/scoped.test.ts
 # Analysis-only fixtures: env_collision_test asserts the first fails analysis,
 # self_package_gets_tools_test inspects the second's launcher config.
 tests/runtime_tools/collision.test.ts
