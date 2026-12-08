@@ -26,7 +26,8 @@ string_flag(
     ],
 )
 
-# Every ts_compile emits, so a dependent checks against its declarations, not its sources.
+# Every ts_compile without emit declares .d.ts (tsgo), and a dependent checks and lints against them,
+# not its sources; runtimes keep the sources.
 bool_flag(
     name = "declaration_boundary",
     build_setting_default = False,

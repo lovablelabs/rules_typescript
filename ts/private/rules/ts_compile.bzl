@@ -545,8 +545,11 @@ def compile_program(
     ts_test rule's; `declarations = False` declares no .d.ts and registers
     no declaration emit, a test's program.
     """
-    emit = ctx.attr.emit or (declarations and not package_program and ctx.attr._declaration_boundary[BuildSettingInfo].value)
-    declarations = declarations and emit
+    emit = ctx.attr.emit
+
+    # A declaration boundary without emit: dependents read tsgo's .d.ts, runtimes keep the sources.
+    boundary = declarations and not emit and not package_program and ctx.attr._declaration_boundary[BuildSettingInfo].value
+    declarations = declarations and (emit or boundary)
     pkg = ctx.label.package
 
     compile_srcs, js_srcs, passthrough_dts, data_srcs = _classify_srcs(ctx)
@@ -802,8 +805,8 @@ def compile_program(
     tsx_extension = ".jsx" if declared_jsx == "preserve" else ".js"
 
     declarations_flag = ctx.attr._declarations[BuildSettingInfo].value
-    oxc_emits_dts = declarations and declarations_flag == "oxc"
-    tsgo_emits_dts = declarations and declarations_flag == "tsgo"
+    oxc_emits_dts = declarations and emit and declarations_flag == "oxc"
+    tsgo_emits_dts = declarations and (boundary or declarations_flag == "tsgo")
     source_map = ctx.attr._source_map[BuildSettingInfo].value
     declaration_map = ctx.attr._declaration_map[BuildSettingInfo].value
     checkers = ctx.attr._checkers[BuildSettingInfo].value
@@ -860,6 +863,16 @@ def compile_program(
                 dts_map_outputs.append(
                     ctx.actions.declare_file(stem + ".d.ts.map"),
                 )
+
+    for src in compile_srcs if boundary else []:
+        relative = _layout_path(layout.root, _logical_path(src))
+        stem = _strip_ts_extension(relative)
+        dts_out = ctx.actions.declare_file(stem + ".d.ts")
+        dts_outputs.append(dts_out)
+        declaration_files[src] = dts_out
+        dts_roots[_source_root(src, relative)] = True
+        if declaration_map:
+            dts_map_outputs.append(ctx.actions.declare_file(stem + ".d.ts.map"))
 
     # A .mjs beside its .d.mts leaves the program (tsc keeps the higher-priority
     # extension), so tsgo writes no declaration for it: checked_in_dts.
@@ -1153,7 +1166,7 @@ def compile_program(
             generated_inputs = depset([file for file in editor_inputs if not file.is_source], order = "postorder"),
             declarations = direct_dts,
             # Borrowed declarations stay at source paths, so consumers without the as-built manifest need the original scope.
-            type_inputs = depset(type_inputs + package_scopes, transitive = [direct_dts if emit else depset(check_srcs)], order = "postorder"),
+            type_inputs = depset(type_inputs + package_scopes, transitive = [direct_dts if emit or boundary else depset(check_srcs)], order = "postorder"),
             runtime_files = tuple(runtime_files.items()),
             declaration_files = tuple(declaration_files.items()),
             canonical_links = tuple(canonical_links),
