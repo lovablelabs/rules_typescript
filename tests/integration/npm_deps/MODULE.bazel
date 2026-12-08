@@ -29,6 +29,7 @@ use_repo(npm, "npm", "pnpm")
 
 ts = use_extension("@rules_typescript//ts:extensions.bzl", "ts")
 ts.lint(
+    args = ["--tsconfig={tsconfig}"],
     binary = "@npm//:oxlint_bin",
     config = "//:oxlint.json",
 )
