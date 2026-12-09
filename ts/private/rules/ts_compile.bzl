@@ -13,12 +13,13 @@ JavaScript sources (.js/.mjs/.cjs) join the type program unchanged;
 
 The .d.ts are the compilation boundary: a dependent's program reads them and
 nothing else of the target, so a change that leaves them byte-identical
-recompiles no dependent. They are TsInfo.declarations and the `declarations`
-output group, never a default output: TsgoDeclare emits them when a dependent
-reads them or the group is requested, and a leaf runs the check alone. A
-ts_test under the target's tsconfig is the one dependent that reads the
-sources instead, one program with the compile (`package_program`), and a
-ts_test's own program emits no declarations (`declarations = False`).
+recompiles no dependent. Every program writes them, emit=True or not. They
+are TsInfo.declarations and the `declarations` output group, never a default
+output: TsgoDeclare emits them when a dependent reads them or the group is
+requested, and a leaf runs the check alone. A ts_test under the target's
+tsconfig is the one dependent that reads the sources instead, one program
+with the compile (`package_program`), and a ts_test's own program emits no
+declarations (`declarations = False`).
 
 tsgo checks every program under --noEmit, TsgoCheck, a validation in the
 _validation output group, against the importer chain `node_modules` names: a
@@ -47,9 +48,12 @@ The linter the root module's ts.lint() names runs over the same sources as a
 second validation action, TsLint. The emit reads the same program root when
 tsgo emits the JavaScript.
 
-The default emit=False retains source files for transforming runtimes and validation,
-without JavaScript or declaration emission. Every compiler option is the
-tsconfig's; the emit knobs are the build flags
+The default emit=False writes the declarations and no JavaScript, and retains
+source files for transforming runtimes and validation. `declarations = False`
+turns the declarations off too, and the program publishes its sources instead:
+the escape for a program whose public types no .d.ts can name.
+
+Every compiler option is the tsconfig's; the emit knobs are the build flags
 //ts:declarations (tsgo|oxc),
 //ts:source_map, //ts:declaration_map and //ts:lib_check. Each action is a
 function under ts/private/actions/; compile_program declares the outputs, calls
@@ -545,8 +549,9 @@ def compile_program(
     ts_test rule's; `declarations = False` declares no .d.ts and registers
     no declaration emit, a test's program.
     """
+    # `declarations` stays as the caller set it: a dependent type-checks against
+    # declarations, so a program writes them whether or not it emits JavaScript.
     emit = ctx.attr.emit
-    declarations = declarations and emit
     pkg = ctx.label.package
 
     compile_srcs, js_srcs, passthrough_dts, data_srcs = _classify_srcs(ctx)
@@ -830,26 +835,36 @@ def compile_program(
     twin_pairs = []
     twins_dir = "{}.es".format(ctx.label.name)
 
-    for src in compile_srcs if emit else []:
+    # A .mjs beside its .d.mts leaves the program (tsc keeps the higher-priority
+    # extension), so tsgo writes no declaration for it: checked_in_dts.
+    checked_in_dts = {
+        _logical_path(d): True
+        for d in passthrough_dts
+    }
+
+    # Declarations are what a dependent type-checks against, so every program
+    # writes them; `emit` governs JavaScript alone.
+    for src in compile_srcs if (emit or declarations) else []:
         relative = _layout_path(layout.root, _logical_path(src))
         stem = _strip_ts_extension(relative)
-        emit_roots[_source_root(src, relative)] = True
+        if emit:
+            emit_roots[_source_root(src, relative)] = True
 
-        js_extension = tsx_extension if src.extension == "tsx" else ".js"
-        js_out = ctx.actions.declare_file(stem + js_extension)
-        js_outputs.append(js_out)
-        emit_outputs.append(js_out)
-        emitted[src] = [js_out]
-        if es_twins and declared_module:
-            twin_pairs.append((js_out, ctx.actions.declare_file(
-                "{}/{}".format(twins_dir, stem + js_extension),
-            )))
-        if source_map:
-            js_map_out = ctx.actions.declare_file(stem + js_extension + ".map")
-            js_map_outputs.append(js_map_out)
-            emit_outputs.append(js_map_out)
-            emitted[src].append(js_map_out)
-        if declarations:
+            js_extension = tsx_extension if src.extension == "tsx" else ".js"
+            js_out = ctx.actions.declare_file(stem + js_extension)
+            js_outputs.append(js_out)
+            emit_outputs.append(js_out)
+            emitted[src] = [js_out]
+            if es_twins and declared_module:
+                twin_pairs.append((js_out, ctx.actions.declare_file(
+                    "{}/{}".format(twins_dir, stem + js_extension),
+                )))
+            if source_map:
+                js_map_out = ctx.actions.declare_file(stem + js_extension + ".map")
+                js_map_outputs.append(js_map_out)
+                emit_outputs.append(js_map_out)
+                emitted[src].append(js_map_out)
+        if declarations and _strip_ts_extension(_logical_path(src)) + ".d.ts" not in checked_in_dts:
             dts_out = ctx.actions.declare_file(stem + ".d.ts")
             dts_outputs.append(dts_out)
             declaration_files[src] = dts_out
@@ -861,12 +876,6 @@ def compile_program(
                     ctx.actions.declare_file(stem + ".d.ts.map"),
                 )
 
-    # A .mjs beside its .d.mts leaves the program (tsc keeps the higher-priority
-    # extension), so tsgo writes no declaration for it: checked_in_dts.
-    checked_in_dts = {
-        _logical_path(d): True
-        for d in passthrough_dts
-    }
     js_passthrough = []
     runtime_copies = []
     runtime_files = {}
@@ -1153,7 +1162,7 @@ def compile_program(
             generated_inputs = depset([file for file in editor_inputs if not file.is_source], order = "postorder"),
             declarations = direct_dts,
             # Borrowed declarations stay at source paths, so consumers without the as-built manifest need the original scope.
-            type_inputs = depset(type_inputs + package_scopes, transitive = [direct_dts if emit else depset(check_srcs)], order = "postorder"),
+            type_inputs = depset(type_inputs + package_scopes, transitive = [direct_dts if (emit or declarations) else depset(check_srcs)], order = "postorder"),
             runtime_files = tuple(runtime_files.items()),
             declaration_files = tuple(declaration_files.items()),
             canonical_links = tuple(canonical_links),
@@ -1543,7 +1552,12 @@ def instrumented_files(ctx):
     )
 
 def _ts_compile_impl(ctx):
-    program = compile_program(ctx, es_twins = True, package_data = ctx.files.data)
+    program = compile_program(
+        ctx,
+        es_twins = True,
+        package_data = ctx.files.data,
+        declarations = ctx.attr.declarations,
+    )
 
     # This target's own outputs; a dep's reach a consumer through TsInfo.
     return [
@@ -1570,9 +1584,17 @@ TS_COMPILE_ATTRS = {
         default = True,
         doc = "Stage npm packages' type views in this program's type actions. False stages their trees, for a program whose resolution reads a file its views drop; its dependents keep their own choice. `--//ts:type_views=false` sets it false for every program.",
     ),
+    "declarations": attr.bool(
+        default = True,
+        doc = """Publish declarations for dependents to type-check against.
+
+False keeps publishing this program's sources instead, for a program whose
+public types cannot be written into a .d.ts: a value typed from a library's
+internal module has no name a declaration can reference.""",
+    ),
     "emit": attr.bool(
         default = False,
-        doc = "Opt in to JavaScript and declaration emission for consumers that require built files. By default, publish TypeScript sources and retain validation.",
+        doc = "Opt in to JavaScript emission for consumers that require built files. By default, publish declarations alone; `declarations` governs those.",
     ),
     "srcs": attr.label_list(
         doc = """The package's files.

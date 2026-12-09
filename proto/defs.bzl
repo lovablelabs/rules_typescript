@@ -119,6 +119,9 @@ def _library(name, generate, sources, out_dir, tsconfig, deps, node_modules, opt
         testonly = kwargs.get("testonly", False),
         **sources
     )
+    # The target type-checks the sources it just generated; the library a
+    # dependent reads compiles their committed copies. Publishing declarations
+    # would write the same paths as that library when out_dir is the package.
     ts_compile(
         name = name,
         srcs = [":" + generated],
@@ -126,6 +129,7 @@ def _library(name, generate, sources, out_dir, tsconfig, deps, node_modules, opt
         tsconfig = tsconfig,
         node_modules = node_modules,
         emit = False,
+        declarations = False,
         **kwargs
     )
 
