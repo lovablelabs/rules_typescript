@@ -100,12 +100,14 @@ func runTsgo(args []string) error {
 		}
 	}
 
-	// Node resolves config imports from the real file, not its source symlink.
+	// Copy config imports and linted sources into the program root so tools
+	// that follow symlinks resolve imports inside the program root.
 	for _, file := range copies {
-		if file == outputTree || strings.HasPrefix(file, outputTree+"/") {
-			return fmt.Errorf("-copy=%s is under the linked output tree", file)
+		logical := compilerPath(file)
+		if !fs.ValidPath(logical) || logical == "." || logical == outputTree || strings.HasPrefix(logical, outputTree+"/") {
+			return fmt.Errorf("-copy=%s has no copy path outside %s", file, outputTree)
 		}
-		at := filepath.Join(*root, filepath.FromSlash(file))
+		at := filepath.Join(*root, filepath.FromSlash(logical))
 		if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
 			return err
 		}
@@ -116,8 +118,11 @@ func runTsgo(args []string) error {
 			return err
 		}
 	}
+	var discoveredShims map[string]bool
 	if *discoverConfig != "" {
-		if err := discoverProgramConfig(*root, *discoverConfig, sources); err != nil {
+		var err error
+		discoveredShims, err = discoverProgramConfig(*root, *discoverConfig, sources)
+		if err != nil {
 			return err
 		}
 	}
@@ -139,11 +144,12 @@ func runTsgo(args []string) error {
 	if *absoluteCopyArgs {
 		paths := make(map[string]string, len(copies))
 		for _, file := range copies {
-			absolute, err := filepath.Abs(filepath.Join(*root, filepath.FromSlash(file)))
+			logical := compilerPath(file)
+			absolute, err := filepath.Abs(filepath.Join(*root, filepath.FromSlash(logical)))
 			if err != nil {
 				return err
 			}
-			paths[file] = absolute
+			paths[logical] = absolute
 		}
 		for i := 1; i < len(cmdline); i++ {
 			if absolute, ok := paths[cmdline[i]]; ok {
@@ -177,11 +183,15 @@ func runTsgo(args []string) error {
 	}
 	if *verifyCopies {
 		for _, file := range copies {
+			logical := compilerPath(file)
+			if discoveredShims[filepath.FromSlash(logical)] {
+				continue
+			}
 			original, err := os.ReadFile(file)
 			if err != nil {
 				return err
 			}
-			staged, err := os.ReadFile(filepath.Join(*root, filepath.FromSlash(file)))
+			staged, err := os.ReadFile(filepath.Join(*root, filepath.FromSlash(logical)))
 			if err != nil {
 				return err
 			}
@@ -196,7 +206,10 @@ func runTsgo(args []string) error {
 	return os.WriteFile(*stamp, nil, 0o644)
 }
 
-func discoverProgramConfig(root, configArtifact string, sources []string) error {
+func discoverProgramConfig(root, configArtifact string, sources []string) (map[string]bool, error) {
+	if err := materializeOutputFile(root, configArtifact); err != nil {
+		return nil, err
+	}
 	dir := filepath.Dir(binRelative(configArtifact))
 	configs := map[string]bool{filepath.Join(dir, "tsconfig.json"): true}
 	for _, source := range sources {
@@ -215,19 +228,127 @@ func discoverProgramConfig(root, configArtifact string, sources []string) error 
 			CompilerOptions: map[string]bool{"noEmit": true},
 		})
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
-			return err
+			return nil, err
 		}
 		if err := os.Remove(at); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+			return nil, err
 		}
 		if err := os.WriteFile(at, append(data, '\n'), 0o644); err != nil {
+			return nil, err
+		}
+	}
+	return configs, nil
+}
+
+func isStrictAncestor(dir, target string) bool {
+	return strings.HasPrefix(target, dir+string(filepath.Separator))
+}
+
+func rootBoundaries(root string) (string, string, error) {
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return "", "", err
+	}
+	rootCanon, err := filepath.EvalSymlinks(rootAbs)
+	if err != nil {
+		rootCanon = rootAbs
+	}
+	return rootAbs, rootCanon, nil
+}
+
+// linkWithoutRoot symlinks target at at, except when target is root (skipped)
+// or a strict ancestor of root (expanded into real directories of links so
+// siblings stay reachable without creating a symlink cycle back to root).
+func linkWithoutRoot(at, target, rootAbs, rootCanon string) error {
+	targetAbs, err := filepath.Abs(target)
+	if err != nil {
+		return err
+	}
+	targetCanon, err := filepath.EvalSymlinks(targetAbs)
+	if err != nil {
+		targetCanon = targetAbs
+	}
+	if targetAbs == rootAbs || targetCanon == rootCanon {
+		return nil
+	}
+	if !isStrictAncestor(targetAbs, rootAbs) && !isStrictAncestor(targetCanon, rootCanon) {
+		return linkTo(at, targetAbs)
+	}
+	entries, err := os.ReadDir(targetAbs)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := os.MkdirAll(at, 0o755); err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := linkWithoutRoot(filepath.Join(at, entry.Name()), filepath.Join(targetAbs, entry.Name()), rootAbs, rootCanon); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// materializeOutputFile copies an output-tree file into root under real
+// directories so resolvers that canonicalize `extends` targets keep relative
+// `paths` inside root instead of escaping into the exec root.
+func materializeOutputFile(root, rel string) error {
+	clean := filepath.ToSlash(filepath.Clean(rel))
+	if filepath.IsAbs(rel) || filepath.VolumeName(rel) != "" || !fs.ValidPath(clean) || clean == "." {
+		return fmt.Errorf("-discover-tsconfig=%s is not a valid relative path", rel)
+	}
+	rootAbs, rootCanon, err := rootBoundaries(root)
+	if err != nil {
+		return err
+	}
+	at := root
+	parts := strings.Split(clean, "/")
+	for _, part := range parts[:len(parts)-1] {
+		at = filepath.Join(at, part)
+		info, err := os.Lstat(at)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			if err := os.Mkdir(at, 0o755); err != nil {
+				return err
+			}
+		case err != nil:
+			return err
+		case info.Mode()&fs.ModeSymlink != 0:
+			target, err := filepath.EvalSymlinks(at)
+			if err != nil {
+				return err
+			}
+			target, err = filepath.Abs(target)
+			if err != nil {
+				return err
+			}
+			entries, err := os.ReadDir(target)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+			if err := os.Remove(at); err != nil {
+				return err
+			}
+			if err := os.Mkdir(at, 0o755); err != nil {
+				return err
+			}
+			for _, entry := range entries {
+				if err := linkWithoutRoot(filepath.Join(at, entry.Name()), filepath.Join(target, entry.Name()), rootAbs, rootCanon); err != nil {
+					return err
+				}
+			}
+		case !info.IsDir():
+			return fmt.Errorf("expected directory at %s while materializing %s", at, rel)
+		}
+	}
+	dest := filepath.Join(at, parts[len(parts)-1])
+	if err := os.Remove(dest); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return copyFile(filepath.FromSlash(clean), dest)
 }
 
 // checkedRun keeps the listing off stdout: a failing tsgo relays its
@@ -923,10 +1044,14 @@ func linkOutputTree(root, execroot string, holes map[string]string) error {
 	if len(holes) == 0 {
 		return linkAt(root, execroot, outputTree)
 	}
-	return splitLink(root, execroot, outputTree, holes)
+	rootAbs, rootCanon, err := rootBoundaries(root)
+	if err != nil {
+		return err
+	}
+	return splitLink(root, execroot, outputTree, holes, rootAbs, rootCanon)
 }
 
-func splitLink(root, execroot, rel string, holes map[string]string) error {
+func splitLink(root, execroot, rel string, holes map[string]string, rootAbs, rootCanon string) error {
 	if twin, ok := holes[rel]; ok {
 		return linkTo(filepath.Join(root, rel), filepath.Join(execroot, twin))
 	}
@@ -937,6 +1062,13 @@ func splitLink(root, execroot, rel string, holes map[string]string) error {
 		}
 	}
 	if len(below) == 0 {
+		src := filepath.Join(execroot, filepath.FromSlash(rel))
+		if src == rootAbs || src == rootCanon {
+			return nil
+		}
+		if srcCanon, err := filepath.EvalSymlinks(src); err == nil && (srcCanon == rootAbs || srcCanon == rootCanon) {
+			return nil
+		}
 		return linkAt(root, execroot, rel)
 	}
 	if err := os.MkdirAll(filepath.Join(root, rel), 0o755); err != nil {
@@ -955,7 +1087,7 @@ func splitLink(root, execroot, rel string, holes map[string]string) error {
 		children[next] = true
 	}
 	for child := range children {
-		if err := splitLink(root, execroot, rel+"/"+child, holes); err != nil {
+		if err := splitLink(root, execroot, rel+"/"+child, holes, rootAbs, rootCanon); err != nil {
 			return err
 		}
 	}
