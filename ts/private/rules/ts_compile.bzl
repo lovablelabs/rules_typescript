@@ -167,26 +167,80 @@ def _runtime_file(ctx, src, rel, relocate, copies = None):
         ctx.actions.symlink(output = staged, target_file = src)
     return staged
 
-def _runtime_scope_targets(destinations, module_pairs):
+def runtime_scope_targets(destinations, placements):
+    """The module targets of each scope destination.
+
+    Args:
+        destinations: the (scope, destination) pairs to collect targets for, as dict keys.
+        placements: the placements runtime_scope_projection returns.
+
+    Returns:
+        {(scope, destination): [{"source": ..., "runtime": ...}]}, the modules in the order of placements.
+    """
     index = runtime_scope_index([scope for scope, _destination in destinations])
     targets = {}
+
+    # The modules of one projection share their scopes' target lists and prefix lengths.
+    projected = {}
+    for projection, short_path, placed in placements:
+        scoped = projected.get(projection)
+        if scoped == None:
+            scoped = []
+            projected[projection] = scoped
+            workspace_root, directory, _runtime_directory, _runtime_separator, _retained = projection
+            source_depth = directory.count("/") + 1 if directory else 0
+            runtime_dir = placed.split("/")[:-1]
+            for depth, scopes in runtime_scope_ancestors(index, workspace_root, directory):
+                distance = source_depth - depth
+                if distance > len(runtime_dir):
+                    continue
+                for scope in scopes:
+                    destination = "/".join(runtime_dir[:len(runtime_dir) - distance] + [scope.basename])
+                    if (scope, destination) not in destinations:
+                        continue
+                    source_prefix = scope.short_path[:-len(scope.basename)]
+                    runtime_prefix = destination[:-len(scope.basename)]
+                    scoped.append((targets.setdefault((scope, destination), []), len(source_prefix), len(runtime_prefix)))
+        for scope_targets, source_prefix, runtime_prefix in scoped:
+            scope_targets.append({"source": "./" + short_path[source_prefix:], "runtime": "./" + placed[runtime_prefix:]})
+    return targets
+
+def runtime_scope_projection(candidates, module_pairs, preserve_sources, available):
+    """The scope destinations the module pairs reach, and where each pair is placed.
+
+    The modules of one source directory placed in one runtime directory reach the same destinations, so the
+    first module of each projection finds them for the rest. A projection is (source workspace root, source
+    directory, runtime directory, runtime separator, retained).
+
+    Args:
+        candidates: a runtime_scope_index of the scopes to place.
+        module_pairs: the (source, runtime) Files of the modules.
+        preserve_sources: whether a module published as itself keeps a scope that is not placed at its source path.
+        available: the runtime Files that are placed, by path.
+
+    Returns:
+        ({(scope, destination): True}, [(projection, source short_path, runtime path)]): the destinations in
+        the order the modules reach them, and one placement per module pair for runtime_scope_targets.
+    """
+    destinations = {}
+    projected = {}
+    placements = []
     for source, runtime in module_pairs:
         placed = runtime.path
-        directory = source.short_path.rpartition("/")[0]
-        source_depth = directory.count("/") + 1 if directory else 0
-        runtime_dir = placed.split("/")[:-1]
-        for depth, scopes in runtime_scope_ancestors(index, source.owner.workspace_root, directory):
-            distance = source_depth - depth
-            if distance > len(runtime_dir):
-                continue
-            for scope in scopes:
-                destination = "/".join(runtime_dir[:len(runtime_dir) - distance] + [scope.basename])
-                if (scope, destination) not in destinations:
-                    continue
-                source_prefix = scope.short_path[:-len(scope.basename)]
-                runtime_prefix = destination[:-len(scope.basename)]
-                targets.setdefault((scope, destination), []).append({"source": "./" + source.short_path[len(source_prefix):], "runtime": "./" + placed[len(runtime_prefix):]})
-    return targets
+        short_path = source.short_path
+        retained = preserve_sources and runtime == source
+        runtime_directory, runtime_separator, _basename = placed.rpartition("/")
+        projection = (source.owner.workspace_root, short_path.rpartition("/")[0], runtime_directory, runtime_separator, retained)
+        placements.append((projection, short_path, placed))
+        if projection in projected:
+            continue
+        projected[projection] = True
+        for scope, destination in runtime_scope_destinations(candidates, source, placed).items():
+            if retained and destination not in available:
+                destination = runtime_scope_destinations(runtime_scope_index([scope]), source, _logical_path(runtime)).get(scope)
+            if destination != None:
+                destinations[(scope, destination)] = True
+    return destinations, placements
 
 def _runtime_scope_data(ctx, scopes, module_scopes, direct_data, dependency_data, data_sources, incoming_scopes, module_pairs, preserve_sources, canonical_links):
     available = {file.path: file for file in direct_data + dependency_data}
@@ -205,18 +259,12 @@ def _runtime_scope_data(ctx, scopes, module_scopes, direct_data, dependency_data
     replaced = {}
     output_prefix = _bin_dir(ctx, ctx.label) + "/"
     candidates = runtime_scope_index(list(scopes) + module_scopes)
-    destinations = {}
-    for source, runtime in module_pairs:
-        for scope, destination in runtime_scope_destinations(candidates, source, runtime.path).items():
-            if preserve_sources and runtime == source and destination not in available:
-                destination = runtime_scope_destinations(runtime_scope_index([scope]), source, _logical_path(runtime)).get(scope)
-            if destination != None:
-                destinations[(scope, destination)] = True
+    destinations, placements = runtime_scope_projection(candidates, module_pairs, preserve_sources, available)
     placed_scopes = {scope: True for scope, _destination in destinations}
     for scope in scopes:
         if scope not in placed_scopes and scope.owner.package == ctx.label.package and scope.owner.workspace_root == ctx.label.workspace_root:
             destinations[(scope, output_prefix + _package_relative_path(scope, ctx.label.package))] = True
-    scope_targets = _runtime_scope_targets(destinations, module_pairs)
+    scope_targets = runtime_scope_targets(destinations, placements)
     for scope, destination in destinations:
         placed = available.get(destination)
         origins = provenance.get(placed, {})
@@ -307,7 +355,8 @@ def _declaration_path_arg(pair):
     return _module_path(pair[0], pair[1])
 
 def _program_layout(package, sources, declarations, dependency_pairs, assets, emit):
-    dependency_moved = any([_module_path(source, output) != _logical_path(output) for source, output in dependency_pairs])
+    # A File published as itself sits at its own logical path, so only the other pairs can show a move.
+    dependency_moved = any([_module_path(source, output) != _logical_path(output) for source, output in dependency_pairs if source != output])
     root = _common_root(package, [_logical_path(source) for source in sources]) if emit or dependency_moved else package
     moved = root != package or dependency_moved
     if moved:
@@ -443,6 +492,12 @@ def _resolve_on_chains(ctx, chain, dep, member_links, source_chains):
         npm_hub_label(dep.info, importer.label.package),
     ))
 
+def _types_importer(dir):
+    """An importer's node_modules directory's twin in the type views' layout."""
+    if not dir.endswith("/node_modules"):
+        fail("_types_importer: {} is not a node_modules directory".format(dir))
+    return dir + ".types/node_modules"
+
 def _retain_npm_link(ctx, links, link):
     previous = links.get(link.link.path)
     if previous != None and previous.store.tree != link.store.tree:
@@ -499,6 +554,7 @@ def compile_program(
 
     dep_npm_package_sets = []
     dep_npm_file_sets = []
+    dep_npm_view_sets = []
     transitive_js_sets = []
     runtime_source_sets = []
     transitive_js_map_sets = []
@@ -538,6 +594,9 @@ def compile_program(
         transitive_data_sets.append(info.transitive_data)
         transitive_es_twins_sets.append(info.transitive_es_twins)
         dep_npm_file_sets.append(info.npm_files)
+
+        # A TsInfo built before type views carries none; its program reads the trees.
+        dep_npm_view_sets.append(getattr(info, "npm_view_files", None))
         direct_labels.append(label_text(dep.label))
         owner_sets.append(info.owners)
         if _encloses(dep.label, ctx.label):
@@ -592,6 +651,13 @@ def compile_program(
             [entry.store.transitive for entry in npm_links.values()] + dep_npm_file_sets
         ),
     )
+    npm_view_files = depset(
+        [entry.view_link for entry in npm_links.values()],
+        transitive = (
+            [entry.store.view_transitive for entry in npm_links.values()] +
+            [views for views in dep_npm_view_sets if views != None]
+        ),
+    )
     own_importers = source_importers.keys() + own_importers
     dependency_importers = {}
     dependency_owners = depset(transitive = owner_sets).to_list()
@@ -610,6 +676,12 @@ def compile_program(
             dep_manifests.append(scope_manifest)
     importers = [importer.dir for importer in chain]
     inherited_importers = dependency_importers.keys() + source_importers.keys()
+
+    # Type actions read each package's type view; runtime actions and the editor read the trees.
+    type_views = ctx.attr._type_views[BuildSettingInfo].value and ctx.attr.type_views and None not in dep_npm_view_sets
+    type_npm_files = npm_view_files if type_views else npm_files
+    type_importers = [_types_importer(dir) for dir in importers] if type_views else importers
+    type_inherited_importers = [_types_importer(dir) for dir in inherited_importers] if type_views else inherited_importers
 
     declared_trees = {selected.link.store.tree: True for selected in selected_npm}
     npm_reachable = [
@@ -1225,14 +1297,14 @@ def compile_program(
                 out_base = out_base,
                 tsconfig = tsconfig,
                 chain = tsconfig_chain,
-                importers = importers,
-                inherited_importers = inherited_importers,
+                importers = type_importers,
+                inherited_importers = type_inherited_importers,
                 overlays = compiler_overlays,
                 manifests = dep_manifests,
                 program_inputs = program_inputs,
                 generated_srcs = generated_srcs,
                 dep_dts = dep_dts_depset,
-                npm_files = npm_files,
+                npm_files = type_npm_files,
                 options_file = options_file,
                 scratch = "{}/{}.emit".format(tsconfig.dirname, ctx.label.name),
                 source_map = source_map,
@@ -1252,14 +1324,14 @@ def compile_program(
                 out_base = "{}/{}".format(out_base, twins_dir),
                 tsconfig = tsconfig,
                 chain = tsconfig_chain,
-                importers = importers,
-                inherited_importers = inherited_importers,
+                importers = type_importers,
+                inherited_importers = type_inherited_importers,
                 overlays = compiler_overlays,
                 manifests = dep_manifests,
                 program_inputs = program_inputs,
                 generated_srcs = generated_srcs,
                 dep_dts = dep_dts_depset,
-                npm_files = npm_files,
+                npm_files = type_npm_files,
                 options_file = options_file,
                 scratch = "{}/{}.emit".format(tsconfig.dirname, twins_dir),
                 source_map = False,
@@ -1273,24 +1345,25 @@ def compile_program(
             direct = direct_labels,
             owners = owners,
             npm_declared = [
-                struct(name = selected.name, tree = selected.link.store.tree)
+                struct(name = selected.name, tree = selected.link.store.view if type_views else selected.link.store.tree)
                 for selected in selected_npm
             ],
             npm_reachable = npm_reachable,
+            views = type_views,
         )
         validation_outputs.append(tsgo_check(
             ctx,
             tsgo = tsgo,
             tsconfig = tsconfig,
-            importers = importers,
-            inherited_importers = inherited_importers,
+            importers = type_importers,
+            inherited_importers = type_inherited_importers,
             overlays = compiler_overlays,
             manifests = dep_manifests,
             srcs = program_inputs,
             generated_srcs = generated_srcs,
             chain = tsconfig_chain,
             dep_dts = dep_dts_depset,
-            npm_files = npm_files,
+            npm_files = type_npm_files,
             ownership = ownership,
             checkers = checkers,
             check = ctx.attr._check[CheckConfigInfo],
@@ -1307,14 +1380,14 @@ def compile_program(
                 out_base = out_base,
                 tsconfig = tsconfig,
                 chain = tsconfig_chain,
-                importers = importers,
-                inherited_importers = inherited_importers,
+                importers = type_importers,
+                inherited_importers = type_inherited_importers,
                 overlays = compiler_overlays,
                 manifests = dep_manifests,
                 program_inputs = program_inputs,
                 generated_srcs = generated_srcs,
                 dep_dts = dep_dts_depset,
-                npm_files = npm_files,
+                npm_files = type_npm_files,
                 options_file = options_file,
                 scratch = "{}/{}.declare".format(tsconfig.dirname, ctx.label.name),
                 source_map = False,
@@ -1352,11 +1425,12 @@ def compile_program(
             generated_srcs = generated_srcs,
             chain = tsconfig_chain,
             dep_dts = dep_dts_depset,
-            npm_files = npm_files,
-            importers = importers,
-            inherited_importers = inherited_importers,
+            npm_files = type_npm_files,
+            importers = type_importers,
+            inherited_importers = type_inherited_importers,
             overlays = compiler_overlays,
             manifests = dep_manifests,
+            views = type_views,
         ))
 
     direct_runtime_sources = depset(runtime_sources, order = "postorder")
@@ -1412,6 +1486,7 @@ def compile_program(
             order = "postorder",
         ),
         npm_files = npm_files,
+        npm_view_files = npm_view_files,
         owners = owners,
     )
 
@@ -1490,6 +1565,10 @@ TS_COMPILE_ATTRS = {
     "data": attr.label_list(
         doc = "Standalone asset files staged at package-relative paths in both emit modes. Put JSON module inputs in srcs and package metadata in package_scopes.",
         allow_files = True,
+    ),
+    "type_views": attr.bool(
+        default = True,
+        doc = "Stage npm packages' type views in this program's type actions. False stages their trees, for a program whose resolution reads a file its views drop; its dependents keep their own choice. `--//ts:type_views=false` sets it false for every program.",
     ),
     "emit": attr.bool(
         default = False,
@@ -1619,6 +1698,7 @@ for all of them but Node16/NodeNext.""",
     "_source_map": attr.label(default = Label("//ts:source_map")),
     "_declaration_map": attr.label(default = Label("//ts:declaration_map")),
     "_lib_check": attr.label(default = Label("//ts:lib_check")),
+    "_type_views": attr.label(default = Label("//ts:type_views")),
     "_checkers": attr.label(default = Label("//ts:checkers")),
 }
 

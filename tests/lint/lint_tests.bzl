@@ -65,6 +65,8 @@ def _lints_impl(ctx):
     inputs = [f.short_path for f in action.inputs.to_list()]
     for path in want:
         asserts.true(env, path in inputs, path + " is an input")
+        asserts.true(env, "-copy=" + path in argv, path + " is copied into the program root")
+    asserts.true(env, "-verify-copies" in argv, "lint rejects tools that mutate copied inputs")
     asserts.true(env, runnable_action_label(env).name + ".tsconfig.json" in [f.basename for f in action.inputs.to_list()])
     configs = [f.path for f in action.inputs.to_list() if f.basename == runnable_action_label(env).name + ".tsconfig.json"]
     asserts.true(env, "-discover-tsconfig=" + configs[0] in argv, "automatic discovery uses the generated compiler program")
@@ -77,6 +79,10 @@ def _lints_impl(ctx):
             asserts.true(env, "-copy=" + path in argv, path + " retains module resolution inside the program")
         asserts.true(env, any([path.endswith("/node_modules/oxlint") for path in inputs]), "config npm imports are declared")
         asserts.true(env, any([arg.startswith("-node_modules=") for arg in argv]), "config importer reaches dependency-free programs")
+        runtime_links = [arg[len("-runtime_link="):] for arg in argv if arg.startswith("-runtime_link=")]
+        asserts.true(env, any([link.endswith("/tests/npm/node_modules/oxlint") for link in runtime_links]), "the config's importer links are laid over the program's type views")
+        asserts.true(env, all([link in [f.path for f in action.inputs.to_list()] for link in runtime_links]), "each runtime link is an input")
+        asserts.false(env, any([arg.endswith("/tests/npm/node_modules") and arg.startswith("-inherit_node_modules=") for arg in argv]), "the config's importer is not inherited over the program's twin")
         tools = [f for f in action.inputs.to_list() if f.basename == "auxiliary_tool"]
         asserts.equals(env, 1, len(tools), "auxiliary executable is an action input")
         if tools:

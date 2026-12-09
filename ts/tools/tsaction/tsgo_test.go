@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -802,6 +803,8 @@ func TestBinRelative(t *testing.T) {
 	for _, c := range []struct{ binPath, want, importer string }{
 		{binDir + "/pkg/sub/node_modules", "pkg/sub/node_modules", "pkg/sub"},
 		{binDir + "/node_modules", "node_modules", ""},
+		{binDir + "/pkg/sub/node_modules.types/node_modules", "pkg/sub/node_modules.types/node_modules", "pkg/sub"},
+		{binDir + "/node_modules.types/node_modules", "node_modules.types/node_modules", ""},
 		{binDir + "/pkg", "pkg", ""},
 		{binDir, "", ""},
 	} {
@@ -1063,7 +1066,7 @@ func TestLintDiscoveryDoesNotReenterOriginalOrNestedConfigs(t *testing.T) {
 			if err := layOutProgramRoot(programRoot, sources, nil, nil, nil, nil); err != nil {
 				t.Fatal(err)
 			}
-			if err := discoverProgramConfig(programRoot, generated, sources); err != nil {
+			if _, err := discoverProgramConfig(programRoot, generated, sources); err != nil {
 				t.Fatal(err)
 			}
 			canonical := filepath.Join(programRoot, generated)
@@ -1101,6 +1104,142 @@ func TestLintDiscoveryDoesNotReenterOriginalOrNestedConfigs(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestLintDiscoveryMaterializesConfigInsideProgramRoot(t *testing.T) {
+	cases := []struct {
+		name      string
+		lintRoot  string
+		importers []string
+		forbidden string
+	}{
+		{
+			name:      "plain_output_tree",
+			lintRoot:  binDir + "/pkg/app.lint",
+			forbidden: binDir + "/pkg/app.lint",
+		},
+		{
+			name:      "type_view_holes_in_same_package",
+			lintRoot:  binDir + "/pkg/app.lint",
+			importers: []string{binDir + "/pkg/node_modules.types/node_modules"},
+			forbidden: binDir + "/pkg/app.lint",
+		},
+		{
+			name:      "nested_target_name_root",
+			lintRoot:  binDir + "/pkg/sub/sub/app.lint",
+			forbidden: binDir + "/pkg/sub/sub/app.lint",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root, _ := newTsgoExecroot(t, "")
+			generated := binDir + "/pkg/app.tsconfig.json"
+			sibling := binDir + "/pkg/sibling.d.ts"
+			writeFile(t, filepath.Join(root, generated), `{"compilerOptions":{"paths":{"#pkg/*":["../../../../pkg/*"]}}}`)
+			writeFile(t, filepath.Join(root, sibling), "export declare const x: number;\n")
+			if len(tc.importers) > 0 {
+				writeFile(t, filepath.Join(root, tc.importers[0], "dep/index.d.ts"), "export const dep = 1;\n")
+			}
+			if err := layOutProgramRoot(tc.lintRoot, []string{"pkg/a.ts"}, tc.importers, nil, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := discoverProgramConfig(tc.lintRoot, generated, []string{"pkg/a.ts"}); err != nil {
+				t.Fatal(err)
+			}
+			materialized := filepath.Join(tc.lintRoot, generated)
+			info, err := os.Lstat(materialized)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode()&fs.ModeSymlink != 0 {
+				t.Fatalf("%s must be a regular file, not a symlink", materialized)
+			}
+			lintRootCanon, err := filepath.EvalSymlinks(tc.lintRoot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			materializedCanon, err := filepath.EvalSymlinks(materialized)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := filepath.Join(lintRootCanon, generated); materializedCanon != want {
+				t.Fatalf("canonicalized config escaped program root: got %s, want %s", materializedCanon, want)
+			}
+			if _, err := os.Stat(filepath.Join(tc.lintRoot, sibling)); err != nil {
+				t.Fatalf("sibling output became unreachable after splitting output tree: %v", err)
+			}
+			selfLink := filepath.Join(tc.lintRoot, tc.forbidden)
+			if _, err := os.Lstat(selfLink); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("splitting output tree must not self-link %s: err=%v", selfLink, err)
+			}
+		})
+	}
+}
+
+func TestLintVerifyCopiesCoversGeneratedSourcesAndSkipsDiscoveredShim(t *testing.T) {
+	root, _ := newTsgoExecroot(t, "")
+	generatedSrc := binDir + "/pkg/gen.ts"
+	generatedCfg := binDir + "/pkg/app.tsconfig.json"
+	writeFile(t, filepath.Join(root, generatedSrc), "export const g = 1;\n")
+	writeFile(t, filepath.Join(root, generatedCfg), `{"compilerOptions":{"module":"ESNext"}}`)
+	writeFile(t, filepath.Join(root, "pkg/tsconfig.json"), `{"compilerOptions":{"strict":true}}`)
+
+	checkTool, _ := fakeTool(t, root, "lint-check", `set -eu
+[ -f pkg/a.ts ] && [ ! -L pkg/a.ts ]
+[ -f pkg/gen.ts ] && [ ! -L pkg/gen.ts ]
+`)
+	stamp := filepath.Join(binDir, "pkg/app.tslint")
+	if err := runTsgo([]string{
+		"-root=" + binDir + "/pkg/app.lint",
+		"-source=pkg/a.ts",
+		"-source=pkg/tsconfig.json",
+		"-source=" + generatedSrc,
+		"-copy=pkg/a.ts",
+		"-copy=pkg/tsconfig.json",
+		"-copy=" + generatedSrc,
+		"-discover-tsconfig=" + generatedCfg,
+		"-verify-copies",
+		"-stamp=" + stamp,
+		"--", checkTool, "pkg/a.ts", generatedSrc,
+	}); err != nil {
+		t.Fatalf("clean lint with copied generated src and discovered tsconfig failed: %v", err)
+	}
+
+	mutatingTool, _ := fakeTool(t, root, "lint-fix", `printf 'fixed\n' > pkg/a.ts`)
+	err := runTsgo([]string{
+		"-root=" + binDir + "/pkg/app.lint",
+		"-source=pkg/a.ts",
+		"-copy=pkg/a.ts",
+		"-discover-tsconfig=" + generatedCfg,
+		"-verify-copies",
+		"-stamp=" + stamp,
+		"--", mutatingTool, "pkg/a.ts",
+	})
+	if err == nil || !strings.Contains(err.Error(), "validation changed input") {
+		t.Fatalf("expected verify-copies to reject mutated source, got: %v", err)
+	}
+}
+
+func TestSplitLinkKeepsDeclareOutDirInExecRoot(t *testing.T) {
+	root, _ := newTsgoExecroot(t, "")
+	declareRoot := binDir + "/pkg/app.declare/root"
+	importer := binDir + "/other/node_modules.types/node_modules"
+	writeFile(t, filepath.Join(root, importer, "dep/index.d.ts"), "export const dep = 1;\n")
+	if err := layOutProgramRoot(declareRoot, []string{"pkg/a.ts"}, []string{importer}, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Simulates tsgo --outDir bazel-out/.../pkg/app.declare/out writing from declareRoot:
+	// the output must land in the exec root, not inside declareRoot.
+	outDir := filepath.Join(declareRoot, binDir, "pkg/app.declare/out")
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outDir, "a.d.ts"), []byte("export const a: number;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, binDir, "pkg/app.declare/out/a.d.ts")); err != nil {
+		t.Fatalf("declare --outDir did not write into exec root: %v", err)
 	}
 }
 
@@ -1268,6 +1407,24 @@ func TestResolveEdges_RepeatedSandboxedStoreFilesEachKeepTheirOwnInput(t *testin
 		if edge.To != p.want[i] {
 			t.Errorf("edge %d %s -> %s resolved to %s, want %s", i, edge.From, p.edges[i].To, edge.To, p.want[i])
 		}
+	}
+}
+
+func TestResolveEdges_AStoreFileOtherInputsLackKeepsItsInput(t *testing.T) {
+	p := newSandboxedProgram(t, 3, 6, 4, 18, 4)
+	tree := binDir + "/node_modules/.pnpm/pkg1@1.0.0/node_modules/pkg1"
+	listed := filepath.Join(filepath.Dir(p.execroot), "real", tree, "lib/only.d.ts")
+	writeFile(t, listed, "export {};\n")
+	at := filepath.Join(p.execroot, tree, "lib/only.d.ts")
+	if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(listed, at); err != nil {
+		t.Fatal(err)
+	}
+	p.edges = []explainfiles.Edge{{From: "app/f0.ts", To: listed}}
+	if got, want := p.resolve(t)[0].To, tree+"/lib/only.d.ts"; got != want {
+		t.Errorf("a file only pkg1 holds resolved to %s, want %s", got, want)
 	}
 }
 

@@ -1,0 +1,26 @@
+"""`--test_filter` reaches vitest: the go_test runs :filtered_test's launcher
+with TESTBRIDGE_TEST_ONLY set, as Bazel would, and reads which cases ran."""
+
+load("@io_bazel_rules_go//go:def.bzl", "go_test")
+load("//ts:defs.bzl", "ts_test")
+
+# The go_test is hand-named: Gazelle would delete `test_filter_test`, its
+# generated name, as empty once the exclude below hides its source.
+# gazelle:exclude *_test.go
+
+# The go_test runs it with the filter set.
+# keep
+ts_test(
+    name = "filtered_test",
+    srcs = ["filter.test.ts"],
+    node_modules = "//tests/npm:node_modules",
+    deps = ["@npm//:vitest"],
+)
+
+go_test(
+    name = "filter_reaches_vitest_test",
+    size = "medium",
+    srcs = ["test_filter_test.go"],
+    data = [":filtered_test"],
+    deps = ["//tests/verify"],
+)

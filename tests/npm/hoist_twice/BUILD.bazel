@@ -1,5 +1,5 @@
 load("//npm/private:store.bzl", "npm_store_hoist")
-load("//tests/npm:node_modules_tests.bzl", "hoist_linked_twice_test")
+load("//tests/npm:node_modules_tests.bzl", "hoist_linked_twice_test", "public_hoist_member_test")
 
 MINIMATCH = "//tests/npm:node_modules/.pnpm/minimatch@"
 
@@ -14,4 +14,17 @@ npm_store_hoist(
 hoist_linked_twice_test(
     name = "hoist_linked_twice_test",
     target_under_test = ":node_modules/.pnpm/node_modules",
+)
+
+# A workspace member hoisted publicly has a twin of its link in the type views' layout.
+npm_store_hoist(
+    name = "public_member_hoist",
+    public_members = ["hoisted-member"],
+    tags = ["manual"],
+)
+
+public_hoist_member_test(
+    name = "public_hoist_member_test",
+    members = ["hoisted-member"],
+    target_under_test = ":public_member_hoist",
 )

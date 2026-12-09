@@ -1,0 +1,15 @@
+load("//ts:defs.bzl", "ts_test")
+
+# Two modules of kept/ move under owned/ and owned2/: each runtime directory needs its own link to their scope.
+ts_test(
+    name = "pairs_test",
+    srcs = ["pairs.test.ts"],
+    emit = True,  # keep
+    node_modules = "//tests/npm:node_modules",
+    deps = [
+        "//tests/vitest/ancestor_scope:scope",
+        "//tests/vitest/ancestor_scope/roots/owned:canonical",
+        "//tests/vitest/ancestor_scope/roots/owned2:canonical",
+        "@npm//:vitest",
+    ],
+)

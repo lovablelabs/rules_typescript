@@ -1,5 +1,7 @@
 {
+  "plugins": ["import"],
   "rules": {
-    "no-var": "error"
+    "no-var": "error",
+    "import/no-cycle": "error"
   }
 }

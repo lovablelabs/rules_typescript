@@ -65,6 +65,9 @@ store; a workspace member's hub view forwards the member's.
                      "holds with the trees they enter, and its first-party " +
                      "deps' npm_files. An action stages this and nothing " +
                      "else of the store.",
+        "npm_view_files": "depset of File: `npm_files` with each store tree's " +
+                          "type view and the views' links in place of the trees " +
+                          "and links, what a type action stages under --//ts:type_views.",
         "owners": "depset of struct(label, files, declarations, type_inputs, importers) " +
                   "with optional declaration_files, canonical_links, asset_files, runtime_files, runtime_scopes, scope_manifest, replaced_scope and npm_bindings: one " +
                   "record per first-party target in the closure, this one " +
@@ -131,6 +134,7 @@ def ts_info(
         transitive_es_twins = _EMPTY,
         npm_packages = _EMPTY,
         npm_files = _EMPTY,
+        npm_view_files = _EMPTY,
         label = None,
         source_files = None,
         generated_inputs = None):
@@ -170,6 +174,7 @@ def ts_info(
         transitive_es_twins = transitive_es_twins,
         npm_packages = npm_packages,
         npm_files = npm_files,
+        npm_view_files = npm_view_files,
         owners = owners,
     )
 
@@ -329,6 +334,7 @@ on the chain carries it as `NodeModulesInfo.hoist`.""",
                    "the declared symlink alone, with no dependency on the " +
                    "member's tree; a consumer's closure holds the tree " +
                    "through the member's link target.",
+        "view_members": "dict of string -> File: `members`' twins in the type views' layout.",
         "member_names": "dict of string -> string: per workspace member " +
                         "of the lockfile, hoisted or not, its directory " +
                         "from the workspace root -> its package name.",
@@ -342,6 +348,7 @@ a workspace member beside the member's own TsInfo and NpmPackageInfo.""",
     fields = {
         "link": "File: the declared symlink `node_modules/<name>`.",
         "store": "NpmStoreInfo: the store the link enters.",
+        "view_link": "File: the link's twin in the type views' layout, into the store's view.",
     },
 )
 
@@ -379,13 +386,41 @@ Mode 2 — Generated config (use_generated_config = True):
 )
 
 def runtime_scope_index(scopes):
+    """Indexes package scopes by the directory that holds them.
+
+    Args:
+        scopes: the scope Files.
+
+    Returns:
+        A struct for runtime_scope_ancestors to look scopes up in.
+    """
     by_directory = {}
     for scope in scopes:
         by_directory.setdefault((scope.owner.workspace_root, scope.short_path.rpartition("/")[0]), {})[scope] = True
-    return struct(scopes = by_directory, ancestors = {})
+
+    # A lone scope directory is above a directory or it is not, which a prefix answers without a walk.
+    only = None
+    if len(by_directory) == 1:
+        (workspace_root, directory), found = by_directory.items()[0]
+        only = struct(
+            workspace_root = workspace_root,
+            directory = directory,
+            prefix = directory + "/",
+            ancestors = [(directory.count("/") + 1 if directory else 0, found)],
+        )
+    return struct(scopes = by_directory, ancestors = {}, only = only)
+
+_NO_ANCESTORS = []
 
 def runtime_scope_ancestors(index, workspace_root, directory):
-    """(directory depth, scopes) for each scope directory at or above directory, nearest first."""
+    """(directory depth, scopes) for each scope directory at or above directory, nearest first; a shared list, not to be changed."""
+    only = index.only
+    if only != None:
+        if workspace_root == only.workspace_root and (not only.directory or directory == only.directory or directory.startswith(only.prefix)):
+            return only.ancestors
+        return _NO_ANCESTORS
+    if not index.scopes:
+        return _NO_ANCESTORS
     found = index.ancestors.get((workspace_root, directory))
     if found != None:
         return found
@@ -499,7 +534,16 @@ def require_runtime_scopes(consumer, info, requirement, runtime_path = None, run
             scopes[source] = True
             provenance.setdefault(runtime, {})[source] = True
     index = runtime_scope_index(scopes)
+
+    # A placement is (source workspace root, source directory, runtime directory, runtime separator). Each check
+    # below reads those alone, so the first module of a placement answers for the rest.
+    checked = {}
     for source, runtime, path in selected:
+        runtime_directory, runtime_separator, _basename = path.rpartition("/")
+        placement = (source.owner.workspace_root, source.short_path.rpartition("/")[0], runtime_directory, runtime_separator)
+        if placement in checked:
+            continue
+        checked[placement] = True
         runtime_dir = path.split("/")[:-1]
         destinations = runtime_scope_destinations(index, source, path)
         nearest = None

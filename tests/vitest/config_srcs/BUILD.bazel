@@ -72,6 +72,35 @@ config_scope_change_test(
     target_under_test = ":undeclared_scope_config_subject",
 )
 
+# apart/ holds its own scope and beside/ does not, so staging changes the scope of beside/ and of this package's
+# own directory. The comparison has to reach each directory and name the first module whose scope changes.
+# keep
+ts_test(
+    name = "staged_scope_directories_subject",
+    srcs = [
+        "apart/own.ts",
+        "beside/first.ts",
+        "beside/second.ts",
+        "config_srcs.test.ts",
+    ],
+    config = "vitest.config.mts",
+    config_srcs = [
+        "package.json",
+        "plugins/define.ts",
+        "plugins/meta.json",
+    ],
+    node_modules = "//tests/npm:node_modules",
+    package_scopes = ["apart/package.json"],
+    tags = ["manual"],
+    deps = ["@npm//:vitest"],
+)
+
+config_scope_change_test(
+    name = "config_scope_change_reaches_each_directory_test",
+    runtime_path = "config_srcs/beside/first.ts' from no package scope to '",
+    target_under_test = ":staged_scope_directories_subject",
+)
+
 config_json_staging_case(name = "config_scope_beside_json_keeps_runtime_identity")
 
 config_json_staging_case(
