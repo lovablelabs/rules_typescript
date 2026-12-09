@@ -27,7 +27,7 @@ flags in `.bazelrc`. Every compiler option is the tsconfig's.
 | `type_inputs` | `label_list` | `[]` | Additional compiler inputs at their original paths, such as package scopes for borrowed declarations. These are not source roots, runtime files or outputs. |
 | `package_scopes` | `label_list` | `[]` | Package.json metadata kept at its original compiler identity and placed relative to runtime modules within this compiler output namespace. A local package-root scope also supplies the npm publication manifest. These are not source roots or JSON module endpoints. |
 | `data` | `label_list` | `[]` | Standalone asset files staged at package-relative paths in both emit modes. See [Package assets](#package-assets) |
-| `emit` | `bool` | `False` | Publish TypeScript sources with validation. Set `True` only when a consumer needs emitted JavaScript or declarations. |
+| `emit` | `bool` | `False` | Publish the declarations, under `<name>.types/`, and retain the sources with validation. Set `True` only when a consumer needs emitted JavaScript, which puts the declarations beside it. |
 | `deps` | `label_list` | `[]` | `ts_compile`, `ts_codegen` or `ts_npm_package` targets, and a workspace member's link target `//<importer>:node_modules/<name>` |
 | `tsconfig` | `label` | `None` | The project's own `tsconfig.json`, or a [`ts_config`](#ts_config) target: where every compiler option comes from. See [Where compiler options come from](#where-compiler-options-come-from) |
 | `node_modules` | `label` | `None` | The `node_modules` target of the nearest lockfile importer at or above the package: the chain a direct npm dep resolves along. Required when the closure holds an npm package; Gazelle writes it. See [The node_modules Chain](#the-node_modules-chain) |

@@ -320,7 +320,7 @@ func TestTsconfigStep_WritesTheChainShapedConfig(t *testing.T) {
   },
   "include": ["../../../../pkg/src", "../../../../pkg/globals.d.ts",
     "../../../../pkg/generated.d.ts"],
-  "exclude": [],
+  "exclude": ["pkg.program", "pkg.emit", "pkg.declare", "pkg.lint"],
   "references": []
 }`)
 	assertJSON(t, "pkg.options.json", readJSON(t, binDir+"/pkg/pkg.options.json"),
@@ -339,19 +339,19 @@ func TestTsconfigStep_RootsAreTheChainsPatterns(t *testing.T) {
 			`null`,
 			`["../../../../pkg/src/**/*", "../../../../pkg/globals.d.ts",
 			  "../../../../other/c.ts"]`,
-			`["../../../../pkg/src/**/*.test.ts"]`,
+			`["../../../../pkg/src/**/*.test.ts", "pkg.program", "pkg.emit", "pkg.declare", "pkg.lint"]`,
 		},
 		"inherited": {
 			inheritedRootsLeaf, "showconfig-chain.json",
 			`null`,
 			`["../../../../pkg/src", "../../../../pkg/globals.d.ts",
 			  "../../../../other/c.ts", "../../../../pkg/generated.d.ts"]`,
-			`["../../../../base/**/*.test.ts"]`,
+			`["../../../../base/**/*.test.ts", "pkg.program", "pkg.emit", "pkg.declare", "pkg.lint"]`,
 		},
 		"files": {
 			filesLeaf, "showconfig-roots.json",
 			`["../../../../pkg/src/a.ts", "../../../../pkg/globals.d.ts"]`,
-			`["../../../../other/c.ts"]`, `[]`,
+			`["../../../../other/c.ts"]`, `["pkg.program", "pkg.emit", "pkg.declare", "pkg.lint"]`,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

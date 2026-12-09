@@ -13,12 +13,13 @@ JavaScript sources (.js/.mjs/.cjs) join the type program unchanged;
 
 The .d.ts are the compilation boundary: a dependent's program reads them and
 nothing else of the target, so a change that leaves them byte-identical
-recompiles no dependent. They are TsInfo.declarations and the `declarations`
-output group, never a default output: TsgoDeclare emits them when a dependent
-reads them or the group is requested, and a leaf runs the check alone. A
-ts_test under the target's tsconfig is the one dependent that reads the
-sources instead, one program with the compile (`package_program`), and a
-ts_test's own program emits no declarations (`declarations = False`).
+recompiles no dependent. Every program writes them, emit=True or not. They
+are TsInfo.declarations and the `declarations` output group, never a default
+output: TsgoDeclare emits them when a dependent reads them or the group is
+requested, and a leaf runs the check alone. A ts_test under the target's
+tsconfig is the one dependent that reads the sources instead, one program
+with the compile (`package_program`), and a ts_test's own program emits no
+declarations (`declarations = False`).
 
 tsgo checks every program under --noEmit, TsgoCheck, a validation in the
 _validation output group, against the importer chain `node_modules` names: a
@@ -43,13 +44,18 @@ emits the .d.ts with the declaration shape on its command line, so the
 written tsconfig carries none and the check runs no declaration transformer;
 a chain that sets isolatedDeclarations keeps declaration on, which the option
 requires, and its check reports an unannotated export as `tsc -p` does.
+Under --//ts:declarations=oxc the JavaScript emit writes them instead, so a
+program without `emit` runs TsgoDeclare whatever the flag says.
 The linter the root module's ts.lint() names runs over the same sources as a
 second validation action, TsLint. The emit reads the same program root when
 tsgo emits the JavaScript.
 
-The default emit=False retains source files for transforming runtimes and validation,
-without JavaScript or declaration emission. Every compiler option is the
-tsconfig's; the emit knobs are the build flags
+The default emit=False writes the declarations and no JavaScript, and retains
+source files for transforming runtimes and validation. Those declarations go
+under <name>.types/, since nothing pins them beside a .js of their own and two
+programs of one package can compile the same module path.
+
+Every compiler option is the tsconfig's; the emit knobs are the build flags
 //ts:declarations (tsgo|oxc),
 //ts:source_map, //ts:declaration_map and //ts:lib_check. Each action is a
 function under ts/private/actions/; compile_program declares the outputs, calls
@@ -354,13 +360,19 @@ def _json_overlay_arg(pair):
 def _declaration_path_arg(pair):
     return _module_path(pair[0], pair[1])
 
-def _program_layout(package, sources, declarations, dependency_pairs, assets, emit):
-    # A File published as itself sits at its own logical path, so only the other pairs can show a move.
+def _types_path(types_dir, path):
+    """`path` under `types_dir`, or where it lies when a program emits JavaScript."""
+    return "{}/{}".format(types_dir, path) if types_dir else path
+
+def _program_layout(package, sources, declarations, dependency_pairs, dependency_declarations, assets, emit):
+    # A File published as itself sits at its own logical path, so only the other
+    # pairs can show a move. A dependency's declaration is staged at its module
+    # path whatever its own path, <name>.types/ included, so it shows none.
     dependency_moved = any([_module_path(source, output) != _logical_path(output) for source, output in dependency_pairs if source != output])
     root = _common_root(package, [_logical_path(source) for source in sources]) if emit or dependency_moved else package
     moved = root != package or dependency_moved
     if moved:
-        root = _common_root(root, [_logical_path(source) for source, _output in dependency_pairs] + [_logical_path(file) for file in declarations] + assets)
+        root = _common_root(root, [_logical_path(source) for source, _output in dependency_pairs + dependency_declarations] + [_logical_path(file) for file in declarations] + assets)
     return struct(root = root, moved = moved)
 
 def _source_root(file, relative):
@@ -545,8 +557,10 @@ def compile_program(
     ts_test rule's; `declarations = False` declares no .d.ts and registers
     no declaration emit, a test's program.
     """
+
+    # `declarations` stays as the caller set it: a dependent type-checks against
+    # declarations, so a program writes them whether or not it emits JavaScript.
     emit = ctx.attr.emit
-    declarations = declarations and emit
     pkg = ctx.label.package
 
     compile_srcs, js_srcs, passthrough_dts, data_srcs = _classify_srcs(ctx)
@@ -784,7 +798,7 @@ def compile_program(
         if previous != None and previous != original:
             fail("ts_compile: asset coordinate '{}' is claimed by both '{}' and '{}'; use distinct package-local data paths.".format(coordinate, previous.path, original.path))
         asset_origins[coordinate] = original
-    layout = _program_layout(package, compile_srcs + js_srcs + [file for file in data_srcs if file.extension == "json"], passthrough_dts, dependency_pairs + dependency_declarations, asset_origins.keys(), emit)
+    layout = _program_layout(package, compile_srcs + js_srcs + [file for file in data_srcs if file.extension == "json"], passthrough_dts, dependency_pairs, dependency_declarations, asset_origins.keys(), emit)
 
     # Starlark cannot read the file to follow its extends chain, so a ts_config
     # target declares it and every file in it is an action input.
@@ -802,8 +816,11 @@ def compile_program(
     tsx_extension = ".jsx" if declared_jsx == "preserve" else ".js"
 
     declarations_flag = ctx.attr._declarations[BuildSettingInfo].value
-    oxc_emits_dts = declarations and declarations_flag == "oxc"
-    tsgo_emits_dts = declarations and declarations_flag == "tsgo"
+
+    # oxc writes the declarations inside the JavaScript emit, which a program
+    # without `emit` never runs, so tsgo's declarations-only action writes those.
+    oxc_emits_dts = declarations and declarations_flag == "oxc" and emit
+    tsgo_emits_dts = declarations and not oxc_emits_dts
     source_map = ctx.attr._source_map[BuildSettingInfo].value
     declaration_map = ctx.attr._declaration_map[BuildSettingInfo].value
     checkers = ctx.attr._checkers[BuildSettingInfo].value
@@ -830,27 +847,50 @@ def compile_program(
     twin_pairs = []
     twins_dir = "{}.es".format(ctx.label.name)
 
-    for src in compile_srcs if emit else []:
-        relative = _layout_path(layout.root, _logical_path(src))
-        stem = _strip_ts_extension(relative)
-        emit_roots[_source_root(src, relative)] = True
+    # Without `emit` nothing pins a declaration beside a .js of its own, and two
+    # programs of one package can compile the same module path -- a generated
+    # tree and its committed copy. Each writes under its own directory, so the
+    # outputs never collide; a dependent reads them through the module path.
+    types_dir = "" if emit else "{}.types".format(ctx.label.name)
 
-        js_extension = tsx_extension if src.extension == "tsx" else ".js"
-        js_out = ctx.actions.declare_file(stem + js_extension)
-        js_outputs.append(js_out)
-        emit_outputs.append(js_out)
-        emitted[src] = [js_out]
-        if es_twins and declared_module:
-            twin_pairs.append((js_out, ctx.actions.declare_file(
-                "{}/{}".format(twins_dir, stem + js_extension),
-            )))
-        if source_map:
-            js_map_out = ctx.actions.declare_file(stem + js_extension + ".map")
-            js_map_outputs.append(js_map_out)
-            emit_outputs.append(js_map_out)
-            emitted[src].append(js_map_out)
-        if declarations:
-            dts_out = ctx.actions.declare_file(stem + ".d.ts")
+    # A .mjs beside its .d.mts leaves the program (tsc keeps the higher-priority
+    # extension), so tsgo writes no declaration for it: checked_in_dts. The
+    # companion can come from a dep rather than srcs -- a ts_codegen writing the
+    # .d.mts of a JavaScript src -- and that one holds the module path already,
+    # so a declaration of this program's would be a second publication of it.
+    checked_in_dts = {
+        _logical_path(d): True
+        for d in passthrough_dts + [file for file in compiler_type_files if _is_dts_source(file)]
+    }
+
+    # Declarations are what a dependent type-checks against, so every program
+    # writes them; `emit` governs JavaScript alone.
+    for src in compile_srcs if (emit or declarations) else []:
+        # Only an emitting or moved program roots a src at the layout root; the
+        # layout of one that just declares covers its package alone, as the
+        # JavaScript and data loops below read it.
+        relative = _layout_path(layout.root, _logical_path(src)) if emit or layout.moved else _package_relative_path(src, pkg)
+        stem = _strip_ts_extension(relative)
+        if emit:
+            emit_roots[_source_root(src, relative)] = True
+
+            js_extension = tsx_extension if src.extension == "tsx" else ".js"
+            js_out = ctx.actions.declare_file(stem + js_extension)
+            js_outputs.append(js_out)
+            emit_outputs.append(js_out)
+            emitted[src] = [js_out]
+            if es_twins and declared_module:
+                twin_pairs.append((js_out, ctx.actions.declare_file(
+                    "{}/{}".format(twins_dir, stem + js_extension),
+                )))
+            if source_map:
+                js_map_out = ctx.actions.declare_file(stem + js_extension + ".map")
+                js_map_outputs.append(js_map_out)
+                emit_outputs.append(js_map_out)
+                emitted[src].append(js_map_out)
+        if declarations and _strip_ts_extension(_logical_path(src)) + ".d.ts" not in checked_in_dts:
+            dts_rel = _types_path(types_dir, stem + ".d.ts")
+            dts_out = ctx.actions.declare_file(dts_rel)
             dts_outputs.append(dts_out)
             declaration_files[src] = dts_out
             dts_roots[_source_root(src, relative)] = True
@@ -858,15 +898,9 @@ def compile_program(
                 emit_outputs.append(dts_out)
             if declaration_map:
                 dts_map_outputs.append(
-                    ctx.actions.declare_file(stem + ".d.ts.map"),
+                    ctx.actions.declare_file(dts_rel + ".map"),
                 )
 
-    # A .mjs beside its .d.mts leaves the program (tsc keeps the higher-priority
-    # extension), so tsgo writes no declaration for it: checked_in_dts.
-    checked_in_dts = {
-        _logical_path(d): True
-        for d in passthrough_dts
-    }
     js_passthrough = []
     runtime_copies = []
     runtime_files = {}
@@ -880,7 +914,7 @@ def compile_program(
         if canonical not in known_publications:
             runtime_files[src] = runtime
         stem = rel[:-(len(src.extension) + 1)]
-        dts_rel = stem + _JS_DECLARATION_EXTENSION[src.extension]
+        dts_rel = _types_path(types_dir, stem + _JS_DECLARATION_EXTENSION[src.extension])
         if tsgo_emits_dts and _logical_path(src)[:-(len(src.extension) + 1)] + _JS_DECLARATION_EXTENSION[src.extension] not in checked_in_dts:
             dts_out = ctx.actions.declare_file(dts_rel)
             dts_outputs.append(dts_out)
@@ -1153,7 +1187,7 @@ def compile_program(
             generated_inputs = depset([file for file in editor_inputs if not file.is_source], order = "postorder"),
             declarations = direct_dts,
             # Borrowed declarations stay at source paths, so consumers without the as-built manifest need the original scope.
-            type_inputs = depset(type_inputs + package_scopes, transitive = [direct_dts if emit else depset(check_srcs)], order = "postorder"),
+            type_inputs = depset(type_inputs + package_scopes, transitive = [direct_dts if (emit or declarations) else depset(check_srcs)], order = "postorder"),
             runtime_files = tuple(runtime_files.items()),
             declaration_files = tuple(declaration_files.items()),
             canonical_links = tuple(canonical_links),
@@ -1180,12 +1214,22 @@ def compile_program(
     ]
     json_modules = {runtime: True for source, runtime in dependency_pairs if source.extension == "json"}
 
+    # A declaration a dependency wrote away from its module path, under its
+    # <name>.types/, reaches the program at that module path alone: staging it
+    # at both would put a second copy in any program whose `include` covers the
+    # directory, and that copy resolves its relative imports a package out.
+    relocated_declarations = {
+        output: True
+        for source, output in dependency_declarations
+        if _module_path(source, output) != _logical_path(output)
+    }
+
     # Package imports do not use rootDirs to reach generated compiler inputs.
     overlay_entries = {path: json.encode([path, logical]) for path, logical in overlays.items()}
     overlay_entries.update({
         file.path: file
         for file in compiler_type_files.keys() + [file for file in dep_json if file in json_modules]
-        if not file.is_source and not file.is_directory
+        if not file.is_source and not file.is_directory and file not in relocated_declarations
     })
 
     # Closure-sized overlay strings are rendered by map_each at execution, not retained per target.
@@ -1377,7 +1421,7 @@ def compile_program(
                 srcs = declaration_srcs,
                 roots = sorted(dts_roots.keys()),
                 outputs = dts_outputs + dts_map_outputs,
-                out_base = out_base,
+                out_base = "{}/{}".format(out_base, types_dir) if types_dir else out_base,
                 tsconfig = tsconfig,
                 chain = tsconfig_chain,
                 importers = type_importers,
@@ -1572,7 +1616,7 @@ TS_COMPILE_ATTRS = {
     ),
     "emit": attr.bool(
         default = False,
-        doc = "Opt in to JavaScript and declaration emission for consumers that require built files. By default, publish TypeScript sources and retain validation.",
+        doc = "Opt in to JavaScript emission for consumers that require built files. By default, publish the declarations alone, under <name>.types/.",
     ),
     "srcs": attr.label_list(
         doc = """The package's files.
@@ -1713,8 +1757,9 @@ ts_compile = rule(
     implementation = _ts_compile_impl,
     attrs = TS_COMPILE_ATTRS,
     toolchains = TS_COMPILE_TOOLCHAINS,
-    doc = """Publishes TypeScript sources with tsgo validation by default.
-Set emit=True to produce JavaScript and declarations.
+    doc = """Publishes declarations with tsgo validation by default, under
+<name>.types/, and retains the sources for transforming runtimes.
+Set emit=True to produce JavaScript beside the declarations.
 
 With emit=True, produces one .js (+ .js.map under --//ts:source_map) and one .d.ts
 per .ts/.tsx input -- .jsx and .jsx.map for a .tsx under jsx: preserve, as tsc
@@ -1724,7 +1769,8 @@ srcs may span a subtree.
 
 The .d.ts are the compilation boundary: a dependent's program reads them and
 nothing else of the target, a ts_test under the target's tsconfig apart, which
-reads the sources. They are TsInfo.declarations and the
+reads the sources. Every program writes them, emit=True or not. They are
+TsInfo.declarations and the
 `declarations` output group, not a default output: a leaf's `bazel build`
 runs the check alone, and the declarations are emitted when a dependent reads
 them or `--output_groups=declarations` asks.
