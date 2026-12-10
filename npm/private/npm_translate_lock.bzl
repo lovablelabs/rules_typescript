@@ -510,6 +510,10 @@ def _parse_pnpm_lock(content):
 # the test only -- what is recorded is the snapshot the value names, peers and
 # all, because that is the key the graph is built on.
 #
+# The section a name sits under matters only to the member's consumers: a name
+# declared under devDependencies alone is the member's own build and test
+# tooling, which its store tree does not link (`dev_only`).
+#
 # This reader anchors on `importers:` and stops at the next indent-0 line. It
 # must stay that way: `catalogs:` is the same nesting idiom one level shallower,
 # with catalog names sitting at indent 2 exactly where importer paths do and the
@@ -599,13 +603,19 @@ def _parse_importers(content):
                 "deps":  {dep_name: snapshot_id},
                 "links": {dep_name: workspace_rel_path},
             }},
+            "dev_only":  {importer_path: {dep_name: True}}, the names an
+                         importer declares under devDependencies and under
+                         neither dependencies nor optionalDependencies,
         }
     """
     lines = content.split("\n")
     importers_start = _find_importers_start(lines)
-    result = {"links": {}, "aliases": {}, "importers": {}}
+    result = {"links": {}, "aliases": {}, "importers": {}, "dev_only": {}}
     if importers_start == -1:
         return result
+
+    # (importer, dep name) -> the sections that declare it.
+    sections = {}
 
     state = {
         "current_importer": ".",
@@ -662,6 +672,7 @@ def _parse_importers(content):
                 if dep_name and pos != -1:
                     value = rest[pos + len(marker):].split("}")[0].split(",")[0].strip().strip("'\"")
                     _record_importer_dep(result, state["current_importer"], dep_name, value)
+                    sections.setdefault((state["current_importer"], dep_name), {})[state["current_section"]] = True
                 state["current_dep_name"] = None
                 continue
 
@@ -679,8 +690,12 @@ def _parse_importers(content):
                     state["current_dep_name"],
                     kv_v.strip().strip("'\""),
                 )
+                sections.setdefault((state["current_importer"], state["current_dep_name"]), {})[state["current_section"]] = True
             continue
 
+    for (importer, dep_name), declared in sections.items():
+        if declared.keys() == ["devDependencies"]:
+            result["dev_only"].setdefault(importer, {})[dep_name] = True
     return result
 
 # ─── patchedDependencies ─────────────────────────────────────────────────────

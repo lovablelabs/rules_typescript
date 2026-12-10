@@ -481,6 +481,60 @@ def _inline_importer_test(ctx):
 
 inline_importer_test = unittest.make(_inline_importer_test)
 
+# One member's three sections. react sits under both dependencies and
+# devDependencies; the dependency wins. `tools` is a workspace member the member
+# links for its own builds only.
+_SECTIONS_LOCKFILE = """lockfileVersion: '9.0'
+
+importers:
+
+  packages/lib:
+    dependencies:
+      react:
+        specifier: ^19.0.0
+        version: 19.0.0
+      zod:
+        specifier: ^3.0.0
+        version: 3.24.2
+    devDependencies:
+      react:
+        specifier: ^19.0.0
+        version: 19.0.0
+      tools:
+        specifier: workspace:*
+        version: link:../tools
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12
+    optionalDependencies:
+      fsevents:
+        specifier: ^2.3.0
+        version: 2.3.3
+
+  packages/tools: {}
+"""
+
+def _dev_only_names_test(ctx):
+    env = unittest.begin(ctx)
+    parsed = parse_importers(_SECTIONS_LOCKFILE)
+
+    asserts.equals(
+        env,
+        {"packages/lib": {"tools": True, "vitest": True}},
+        parsed["dev_only"],
+        "only the names no other section declares, links included",
+    )
+    asserts.equals(
+        env,
+        ["fsevents", "react", "vitest", "zod"],
+        sorted(parsed["importers"]["packages/lib"]["deps"].keys()),
+        "the importer's own view keeps every section",
+    )
+
+    return unittest.end(env)
+
+dev_only_names_test = unittest.make(_dev_only_names_test)
+
 # The .npmrc half of the registry map. It also holds credentials, which is why
 # the two are read in different places.
 _NPMRC = """; the workspace default
@@ -1138,6 +1192,7 @@ def parser_test_suite(name):
         importers_resolve_per_importer_test,
         importer_links_are_importer_relative_test,
         inline_importer_test,
+        dev_only_names_test,
         npmrc_registries_test,
         npmrc_registry_picks_the_url_test,
         pnpm_workspace_registries_test,

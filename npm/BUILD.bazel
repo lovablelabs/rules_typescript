@@ -20,6 +20,7 @@ bzl_library(
         "//npm/private:npm_translate_lock",
         "//npm/private:store",
         "//platforms",
+        "//ts/private:providers",
     ],
 )
 

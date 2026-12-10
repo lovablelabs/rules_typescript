@@ -161,8 +161,15 @@ The call declares, `manual` and public:
   (every source-file target rewritten to the emitted file, [what a
   workspace member is imported
   as](../guides/npm.md#what-a-workspace-member-is-imported-as)); and one link
-  per dependency the member's importer declares, other members among them. A
-  compile that stages no `package.json` fails the store naming the src to add.
+  per entry of the importer's `dependencies` and `optionalDependencies`, other
+  members among them, per `devDependencies` entry its `package.json` also
+  names in `peerDependencies`, and per `@types` package of each of those. Its other `devDependencies` are its own build and test tools, which
+  its own targets reach through its importer's `node_modules`. A compile that
+  binds one through the member's importer fails the store naming the package
+  to move, whether it is in the compile's `deps` (a tsconfig `types` entry
+  among them) or is the `@types` package ts_compile binds beside one. A
+  compile that stages no `package.json` fails the store naming the src to
+  add.
 - one `npm_store_hoist`, `node_modules/.pnpm/node_modules`: pnpm's hidden
   hoist. For every name `hoist-pattern` matches it links one resolution at
   `node_modules/.pnpm/node_modules/<name>`, and for every name
