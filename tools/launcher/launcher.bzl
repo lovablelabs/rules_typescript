@@ -31,11 +31,32 @@ NATIVE_EXECUTABLE_ATTRS = {
     "native_program": attr.label(providers = [NativeExecutableInfo], mandatory = True),
 }
 
+def _program_exec_properties(exec_properties):
+    # A legacy macro cannot read the keys of a select(), so the program gets none of its properties.
+    if type(exec_properties) != "dict":
+        return None
+
+    # Bazel gives every test rule a `test` exec group for its test action; the program is no test rule.
+    return {key: value for key, value in exec_properties.items() if not key.startswith("test.")}
+
 def declare_runnable(name, producer, executable, kwargs, test = False):
-    program_kwargs = {key: value for key, value in kwargs.items() if key not in ["size", "timeout", "flaky", "shard_count", "local"]}
+    """Declares a runnable and the private program target that owns its build actions.
+
+    The two targets act as one, as a single Bazel target would: the program
+    gets the runnable's tags and its exec_properties without `test.` keys, so
+    such a key reaches the test action only. The program is always
+    `manual`, so target patterns and tag filters act on the runnable alone,
+    and the program builds as its dependency.
+    """
+    program_kwargs = {key: value for key, value in kwargs.items() if key not in ["size", "timeout", "flaky", "shard_count", "local", "exec_properties"]}
     program_kwargs["visibility"] = ["//visibility:private"]
     if test:
         program_kwargs["testonly"] = True
+    exec_properties = _program_exec_properties(kwargs.get("exec_properties"))
+    if exec_properties:
+        program_kwargs["exec_properties"] = exec_properties
+    tags = program_kwargs.get("tags") or []
+    program_kwargs["tags"] = tags if "manual" in tags else tags + ["manual"]
     producer(name = name + "__native_program", public_name = name, **program_kwargs)
     executable(name = name, native_program = ":" + name + "__native_program", **kwargs)
 

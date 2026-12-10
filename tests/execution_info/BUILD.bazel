@@ -1,0 +1,58 @@
+"""A runnable and its program target, which owns its build actions, act as one Bazel target.
+
+The program gets the runnable's tags and its exec_properties without `test.`
+keys, so such a key reaches the test action only; the program is no test rule,
+has no `test` exec group, and fails analysis if it receives one. The program is always `manual`, so target patterns and tag
+filters act on the runnable alone.
+"""
+
+load("//ts:defs.bzl", "ts_binary", "ts_test")
+load(":execution_info_tests.bzl", "program_attrs_test")
+
+# keep
+ts_test(
+    name = "tagged_test",
+    srcs = ["tagged.test.ts"],
+    exec_properties = {
+        "custom-property": "1",
+        "test.EstimatedComputeUnits": "2",
+    },
+    node_modules = "//tests/npm:node_modules",
+    tags = [
+        "custom",
+        "manual",
+        "no-remote",
+    ],
+    deps = ["@npm//:vitest"],
+)
+
+program_attrs_test(
+    name = "test_program_attrs_test",
+    exec_properties_expected = {"custom-property": "1"},
+    tags_expected = [
+        "custom",
+        "manual",
+        "no-remote",
+    ],
+    target_under_test = ":tagged_test",
+)
+
+# keep
+ts_binary(
+    name = "tagged_binary",
+    entry_point = "main.mjs",
+    tags = [
+        "custom",
+        "no-remote",
+    ],
+)
+
+program_attrs_test(
+    name = "binary_program_attrs_test",
+    tags_expected = [
+        "custom",
+        "manual",
+        "no-remote",
+    ],
+    target_under_test = ":tagged_binary",
+)
