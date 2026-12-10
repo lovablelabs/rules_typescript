@@ -1,9 +1,8 @@
-"""Which files of a dep a ts_test's check reads: the sources under the test's
-tsconfig, the declarations under another, and a dep held as sources brings no
-declarations along any path."""
+"""Which files of a dep a ts_test's check reads: a dep's declarations, whether
+or not its tsconfig is the test's, and on every path through the deps."""
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
-load("//tests:runnable_actions.bzl", "runnable_action_aspect", "runnable_action_label", "runnable_actions")
+load("//tests:runnable_actions.bzl", "runnable_action_aspect", "runnable_actions")
 load("//ts:defs.bzl", "TsInfo")
 
 _PKG = "tests/package_program/"
@@ -24,26 +23,6 @@ def _action(env, mnemonic):
             return action
     return None
 
-def _manifest_lines(env, check):
-    name = runnable_action_label(env).name
-    manifest = [
-        f
-        for f in check.inputs.to_list()
-        if f.basename == name + ".ownership"
-    ]
-    asserts.equals(env, 1, len(manifest), "the ownership manifest is an input")
-    if len(manifest) != 1:
-        return []
-    writers = [
-        a
-        for a in runnable_actions(env)
-        if manifest[0] in a.outputs.to_list()
-    ]
-    asserts.equals(env, 1, len(writers), "one action writes the manifest")
-    if len(writers) != 1:
-        return []
-    return (writers[0].content or "").split("\n")
-
 def _dep(ctx, env):
     info = ctx.attr.dep[TsInfo]
     asserts.equals(
@@ -60,74 +39,14 @@ def _dep(ctx, env):
     )
     return info
 
-def _reads_no_declaration_of(env, dep, label):
-    declarations = dep.declarations.to_list()
-    for action in runnable_actions(env):
-        inputs = action.inputs.to_list()
-        for f in declarations:
-            asserts.false(
-                env,
-                f in inputs,
-                "{} reads {}'s {}".format(action.mnemonic, label, _rel(f)),
-            )
-    target = analysistest.target_under_test(env)
-    runfiles = target[DefaultInfo].default_runfiles.files.to_list()
-    for f in declarations:
-        asserts.false(env, f in runfiles, _rel(f) + " is in the runfiles")
-
-def _checks_the_sources_impl(ctx):
+def _reads_the_declarations_impl(ctx):
     env = analysistest.begin(ctx)
     dep = _dep(ctx, env)
     asserts.equals(
         env,
-        ctx.file.tsconfig,
-        dep.tsconfig,
-        "the dep's tsconfig is the test's",
-    )
-    sources = dep.sources.to_list()
-
-    for mnemonic in ["TsConfig", "TsgoCheck"]:
-        action = _action(env, mnemonic)
-        asserts.true(env, action != None, "the test runs " + mnemonic)
-        if action == None:
-            continue
-        inputs = action.inputs.to_list()
-        for f in sources:
-            asserts.true(
-                env,
-                f in inputs,
-                "{} reads the dep's {}".format(mnemonic, _rel(f)),
-            )
-    _reads_no_declaration_of(env, dep, "the dep")
-
-    check = _action(env, "TsgoCheck")
-    if check != None:
-        lines = _manifest_lines(env, check)
-        label = _label(ctx.attr.dep)
-        for f in sources:
-            asserts.true(
-                env,
-                "file\t{}\t{}".format(label, f.path) in lines,
-                "the manifest gives {} to {}:\n{}".format(
-                    _rel(f),
-                    label,
-                    "\n".join(lines),
-                ),
-            )
-            asserts.false(
-                env,
-                "own\t" + f.path in lines,
-                "the test owns the dep's " + _rel(f),
-            )
-    return analysistest.end(env)
-
-def _reads_the_declarations_impl(ctx):
-    env = analysistest.begin(ctx)
-    dep = _dep(ctx, env)
-    asserts.false(
-        env,
+        ctx.attr.same_tsconfig,
         ctx.file.tsconfig == dep.tsconfig,
-        "the dep's tsconfig is another file",
+        "the dep's tsconfig is the test's",
     )
     check = _action(env, "TsgoCheck")
     asserts.true(env, check != None, "the test runs TsgoCheck")
@@ -140,7 +59,7 @@ def _reads_the_declarations_impl(ctx):
         asserts.false(env, f in inputs, "TsgoCheck reads the dep's " + _rel(f))
     return analysistest.end(env)
 
-def _drops_the_declarations_on_every_path_impl(ctx):
+def _reads_the_declarations_on_every_path_impl(ctx):
     env = analysistest.begin(ctx)
     dep = _dep(ctx, env)
     through = ctx.attr.through[TsInfo]
@@ -167,6 +86,8 @@ def _drops_the_declarations_on_every_path_impl(ctx):
         return analysistest.end(env)
     inputs = check.inputs.to_list()
     for f in dep.sources.to_list():
+        asserts.false(env, f in inputs, "TsgoCheck reads the dep's " + _rel(f))
+    for f in dep.declarations.to_list():
         asserts.true(env, f in inputs, "TsgoCheck reads the dep's " + _rel(f))
     for f in through.declarations.to_list():
         asserts.true(
@@ -174,7 +95,6 @@ def _drops_the_declarations_on_every_path_impl(ctx):
             f in inputs,
             "TsgoCheck reads the dep between's " + _rel(f),
         )
-    _reads_no_declaration_of(env, dep, "the dep between's dep")
     return analysistest.end(env)
 
 def _compile_reads_the_declarations_impl(ctx):
@@ -243,20 +163,19 @@ _ATTRS = {
     ),
 }
 
-checks_the_sources_test = analysistest.make(
-    _checks_the_sources_impl,
-    attrs = _ATTRS,
-    extra_target_under_test_aspects = [runnable_action_aspect],
-)
-
 reads_the_declarations_test = analysistest.make(
     _reads_the_declarations_impl,
-    attrs = _ATTRS,
+    attrs = _ATTRS | {
+        "same_tsconfig": attr.bool(
+            mandatory = True,
+            doc = "Whether `dep`'s tsconfig is the target under test's.",
+        ),
+    },
     extra_target_under_test_aspects = [runnable_action_aspect],
 )
 
-drops_the_declarations_on_every_path_test = analysistest.make(
-    _drops_the_declarations_on_every_path_impl,
+reads_the_declarations_on_every_path_test = analysistest.make(
+    _reads_the_declarations_on_every_path_impl,
     attrs = _ATTRS | {
         "through": attr.label(
             mandatory = True,

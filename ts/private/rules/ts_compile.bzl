@@ -16,10 +16,9 @@ nothing else of the target, so a change that leaves them byte-identical
 recompiles no dependent. Every program writes them, emit=True or not. They
 are TsInfo.declarations and the `declarations` output group, never a default
 output: TsgoDeclare emits them when a dependent reads them or the group is
-requested, and a leaf runs the check alone. A ts_test under the target's
-tsconfig is the one dependent that reads the sources instead, one program
-with the compile (`package_program`), and a ts_test's own program emits no
-declarations (`declarations = False`).
+requested, and a leaf runs the check alone. A ts_test reads them like any
+other dependent, its own package's compile included, and its own program
+emits none (`declarations = False`).
 
 tsgo checks every program under --noEmit, TsgoCheck, a validation in the
 _validation output group, against the importer chain `node_modules` names: a
@@ -853,6 +852,10 @@ def compile_program(
     # outputs never collide; a dependent reads them through the module path.
     types_dir = "" if emit else "{}.types".format(ctx.label.name)
 
+    # out_base is the package's, so two targets of one package staging one
+    # dependency's declaration would claim one path.
+    links_dir = "{}.links".format(ctx.label.name)
+
     # A .mjs beside its .d.mts leaves the program (tsc keeps the higher-priority
     # extension), so tsgo writes no declaration for it: checked_in_dts. The
     # companion can come from a dep rather than srcs -- a ts_codegen writing the
@@ -1013,7 +1016,14 @@ def compile_program(
         placement_links = runtime_links(dependency_owners + [struct(canonical_links = tuple(canonical_links))])
         occupied = {file.path: canonical_runtime_file(file, placement_links) for file in runtime_sources + js_outputs + js_passthrough + data_staged + dts_outputs + published_dts}
         runtime_pairs = dependency_pairs + [(src, input_canonical[src]) for src in js_srcs if input_canonical[src] in known_publications]
-        for pairs, links, own_outputs, placed_modules in [(runtime_pairs, data_staged, runtime_files, linked_modules), (dependency_declarations, declaration_links, declaration_files, [])]:
+
+        # A runtime alias has to stay at its module path; a declaration the
+        # compiler reaches through the overlay does not, and carries the
+        # target's name so two of one package can stage the same dependency.
+        for pairs, links, own_outputs, placed_modules, scope in [
+            (runtime_pairs, data_staged, runtime_files, linked_modules, ""),
+            (dependency_declarations, declaration_links, declaration_files, [], links_dir),
+        ]:
             for source, canonical in pairs:
                 if source in own_outputs and own_outputs[source] != canonical:
                     continue
@@ -1026,7 +1036,8 @@ def compile_program(
                     if previous != canonical:
                         fail("ts_compile: dependency '{}' needs '{}' already occupied by '{}'; separate the conflicting source owners.".format(canonical.path, destination, previous.path))
                     continue
-                link = ctx.actions.declare_directory(relative) if canonical.is_directory else ctx.actions.declare_file(relative)
+                staged = _types_path(scope, relative)
+                link = ctx.actions.declare_directory(staged) if canonical.is_directory else ctx.actions.declare_file(staged)
                 ctx.actions.symlink(output = link, target_file = canonical)
                 occupied[destination] = canonical
                 links.append(link)

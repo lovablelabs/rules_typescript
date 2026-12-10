@@ -168,26 +168,19 @@ hoist link the runfiles carry for a name the closure holds
 
 ## The Test's Program
 
-The test's program is its `srcs` and the sources of every dep whose `tsconfig`
-is the test's. The package's `tsconfig.json` names the compile and the test
-alike -- Gazelle writes it on both -- and the checkout's `tsc -p` checks their
-files as one program, so `TsgoCheck` on the test reads the compile's `.ts`,
-`.tsx`, JavaScript and declaration srcs beside the test files
-(`TsInfo.sources`) and never the compile's emitted `.d.ts`, by any path: the
-declarations a program reads are the `TsInfo.owners` records' of its closure,
-one record per target, less the records of the deps held as sources, so a dep
-under another `tsconfig` that itself depends on the compile -- a worker between
-the package's test and its compile -- brings its own declarations and not the
-compile's, and its imports of the compile resolve to the compile's sources in
-the test's program. The check waits for no `TsgoDeclare` of the compile, and a
-type error in the package's sources fails the test's check as it fails the
-compile's. The edges stay the compile's to declare: an import from a test file
-into one of those sources lands on a file the compile's label owns, in `deps`
-already, and an import from one of them is not judged
-([Deps have to be direct](ts-compile.md#deps-have-to-be-direct)). A dep under
-another `tsconfig` -- a `tsconfig.node.json` test over the package's browser
-compile, say -- reaches the test through its declarations, as it reaches any
-`ts_compile`. `//tests/package_program` pins the three.
+The test's program is its `srcs`. Every dep reaches it through declarations,
+the package's own compile included: the declarations a program reads are the
+`TsInfo.owners` records' of its closure, one record per target. A test under
+the package's `tsconfig.json` -- Gazelle writes it on the compile and the test
+alike -- therefore reads the compile's `.d.ts` and not its `.ts`, as it reads
+any other `ts_compile`, and `TsgoCheck` on the test waits for the compile's
+`TsgoDeclare`. A type error in the package's sources fails the compile's check,
+not the test's; a declaration error of the compile's -- which only its
+`TsgoDeclare` reports, under `--noEmitOnError` -- fails both, since the test
+cannot be built without those declarations. The edges stay the compile's to declare: an import from a test
+file into one of the compile's modules lands on a file the compile's label
+owns, in `deps` already
+([Deps have to be direct](ts-compile.md#deps-have-to-be-direct)).
 
 The test's program emits no declarations: nothing reads a test's `.d.ts`, so
 `ts_test` declares none, registers no `TsgoDeclare` and offers no
