@@ -53,7 +53,7 @@ The check, lint, format and emit actions belong to a private program target,
 `<name>__native_program`. It is `manual`, so target patterns and tag filters see
 only the test. It gets the test's `tags` and its `exec_properties` without
 `test.` keys, so the two targets act as one Bazel test. A `select()` in
-`exec_properties` reaches the test only.
+`exec_properties` reaches the program whole, so it cannot hold `test.` keys.
 
 `config`, `config_srcs`, `config_node_modules`, `workers_pool`, `coverage_provider` and
 `wrangler_config` are the vitest runner's and an analysis error under the

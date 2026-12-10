@@ -56,3 +56,21 @@ program_attrs_test(
     ],
     target_under_test = ":tagged_binary",
 )
+
+# keep
+ts_binary(
+    name = "selected_binary",
+    entry_point = "main.mjs",
+    exec_properties = select({"//conditions:default": {"custom-property": "1"}}),
+    tags = ("custom",),
+)
+
+program_attrs_test(
+    name = "selected_binary_program_attrs_test",
+    exec_properties_expected = {"custom-property": "1"},
+    tags_expected = [
+        "custom",
+        "manual",
+    ],
+    target_under_test = ":selected_binary",
+)

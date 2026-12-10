@@ -32,9 +32,9 @@ NATIVE_EXECUTABLE_ATTRS = {
 }
 
 def _program_exec_properties(exec_properties):
-    # A legacy macro cannot read the keys of a select(), so the program gets none of its properties.
+    # A legacy macro cannot read the keys of a select(), so the program gets it whole, `test.` keys and all.
     if type(exec_properties) != "dict":
-        return None
+        return exec_properties
 
     # Bazel gives every test rule a `test` exec group for its test action; the program is no test rule.
     return {key: value for key, value in exec_properties.items() if not key.startswith("test.")}
@@ -55,7 +55,7 @@ def declare_runnable(name, producer, executable, kwargs, test = False):
     exec_properties = _program_exec_properties(kwargs.get("exec_properties"))
     if exec_properties:
         program_kwargs["exec_properties"] = exec_properties
-    tags = program_kwargs.get("tags") or []
+    tags = list(program_kwargs.get("tags") or [])
     program_kwargs["tags"] = tags if "manual" in tags else tags + ["manual"]
     producer(name = name + "__native_program", public_name = name, **program_kwargs)
     executable(name = name, native_program = ":" + name + "__native_program", **kwargs)

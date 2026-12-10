@@ -16,4 +16,5 @@
     `test` exec group, rejected it, and analysis failed. Any other
     exec-group key still reaches the program, where Bazel checks it.
   - A legacy macro cannot read the keys of a `select()`, so an
-    `exec_properties` given as a `select()` reaches the public target only.
+    `exec_properties` given as a `select()` reaches the program whole, as
+    before, and cannot hold a `test.` key.
