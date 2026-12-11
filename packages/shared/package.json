@@ -9,5 +9,17 @@
   },
   "dependencies": {
     "zod": "^3.0.0"
+  },
+  "devDependencies": {
+    "@types/culori": "2.1.1",
+    "by-name-member": "workspace:*",
+    "ms": "2.1.3",
+    "picocolors": "1.1.1"
+  },
+  "optionalDependencies": {
+    "culori": "4.0.2"
+  },
+  "peerDependencies": {
+    "picocolors": "^1.0.0"
   }
 }

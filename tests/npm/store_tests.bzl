@@ -8,7 +8,7 @@ load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load("@npm//:defs.bzl", "store_graph")
 load("//npm/private:hoist.bzl", "hoist_settings", "matches")
 load("//npm/private:npm_translate_lock.bzl", "peer_suffix_dir_name")
-load("//npm/private:store.bzl", "NpmStoreInfo", "hoisted_on")
+load("//npm/private:store.bzl", "NpmStoreInfo", "hoisted_on", "npm_store_member")
 load(":hoisted_dependencies.bzl", "HOISTED", "HOISTED_MEMBERS")
 
 _FEATURES = "tests/npm/features/node_modules/.pnpm/"
@@ -159,10 +159,44 @@ def _member_store_impl(ctx):
         "names and its data srcs at their package-relative paths, the " +
         "manifest as built in place of the package.json src",
     )
-    asserts.equals(env, ["zod"], info.links.keys(), "the importer's dependency")
+    asserts.equals(
+        env,
+        ["@types/culori", "culori", "picocolors", "zod"],
+        sorted(info.links.keys()),
+        "the importer's dependency and optionalDependency, the devDependency " +
+        "the manifest names as a peer, and the @types twin of a linked dep; " +
+        "not ms or by-name-member, devDependencies alone",
+    )
     return analysistest.end(env)
 
 member_store_test = analysistest.make(_member_store_impl)
+
+def _member_dev_only_impl(ctx):
+    env = unittest.begin(ctx)
+    shared = [m for m in store_graph["members"] if m["path"] == "packages/shared"]
+    asserts.equals(env, 1, len(shared), "one member entry for packages/shared")
+    asserts.equals(
+        env,
+        ["by-name-member", "ms"],
+        shared[0]["dev_only"],
+        "the devDependencies the tree leaves out, which its npm_store_member checks",
+    )
+    return unittest.end(env)
+
+member_dev_only_test = unittest.make(_member_dev_only_impl)
+
+def _dev_only_guard_impl(ctx):
+    env = analysistest.begin(ctx)
+    asserts.expect_failure(
+        env,
+        "//packages/shared:shared depends on 'zod', which the lockfile's " +
+        "packages/shared importer lists only under devDependencies",
+    )
+    return analysistest.end(env)
+
+dev_only_guard_test = analysistest.make(_dev_only_guard_impl, expect_failure = True)
+
+_DEV_ONLY_GUARD = "node_modules/.pnpm/dev-only-guard@0.0.0/node_modules/dev-only-guard"
 
 def _hoist_impl(ctx):
     env = unittest.begin(ctx)
@@ -330,6 +364,21 @@ def store_test_suite(name):
         target_under_test = "//tests/npm:node_modules/.pnpm/shared@0.0.0/" +
                             "node_modules/shared",
     )
+
+    # The shared member's compile binds zod: a tree that left zod out as
+    # dev-only would break every consumer of the member.
+    npm_store_member(
+        name = _DEV_ONLY_GUARD,
+        member = "//packages/shared",
+        member_dir = "packages/shared",
+        dev_only = ["zod"],
+        tags = ["manual"],
+    )
+    dev_only_guard_test(
+        name = name + "_dev_only_guard",
+        target_under_test = ":" + _DEV_ONLY_GUARD,
+    )
+    member_dev_only_test(name = name + "_member_dev_only")
     cut_edge_test(
         name = name + "_cut_edge",
         target_under_test = _ESLINT,
@@ -341,6 +390,8 @@ def store_test_suite(name):
             ":" + name + "_peer_a",
             ":" + name + "_peer_b",
             ":" + name + "_member",
+            ":" + name + "_dev_only_guard",
+            ":" + name + "_member_dev_only",
             ":" + name + "_cut_edge",
             ":" + name + "_hoist",
         ],

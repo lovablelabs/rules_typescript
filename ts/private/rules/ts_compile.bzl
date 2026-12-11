@@ -80,6 +80,7 @@ load(
     "runtime_scope_ancestors",
     "runtime_scope_destinations",
     "runtime_scope_index",
+    "types_twin",
 )
 load("//ts/private:runtime.bzl", "JS_TOOL_TOOLCHAIN_TYPE")
 load(
@@ -428,13 +429,6 @@ def _classify_srcs(ctx):
             data_srcs.append(f)
     return compile_srcs, js_srcs, passthrough_dts, data_srcs
 
-def _types_twin(name):
-    if name.startswith("@types/"):
-        return None
-    if name.startswith("@"):
-        return "@types/" + name[1:].replace("/", "__")
-    return "@types/" + name
-
 def _manifest_of(importer):
     return "/".join([p for p in [importer.label.package, "package.json"] if p])
 
@@ -524,7 +518,7 @@ def _retain_npm_link(ctx, links, link):
 
 def _with_types(selected, member_links):
     links = [selected]
-    twin = _types_twin(selected.name) if selected.name in selected.importer.links else None
+    twin = types_twin(selected.name) if selected.name in selected.importer.links else None
     companion = importer_linking(selected.chain, twin, member_links) if twin else None
     if companion != None:
         links.append(companion)

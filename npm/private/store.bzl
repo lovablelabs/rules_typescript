@@ -291,6 +291,44 @@ def _member_roots(ctx, member):
     src = "/".join([p for p in parts if p])
     return [ctx.bin_dir.path + "/" + src + "/", src + "/"]
 
+def _check_dev_only(ctx, member, owners):
+    """Fails when a compile binds, through the member's importer, a package the member's tree leaves out.
+
+    Such a compile builds and tests in the member, which links its
+    devDependencies, and fails in every consumer that reaches the member's
+    sources through this tree.
+    """
+    dev_only = {name: True for name in ctx.attr.dev_only}
+    if not dev_only:
+        return
+    root = member.label.workspace_root
+    links_dir = "/".join([
+        p
+        for p in ["../" + root.partition("/")[2] if root else "", ctx.attr.member_dir, "node_modules"]
+        if p
+    ]) + "/"
+    missing = {}
+    for owner in owners:
+        for name, link, _store in getattr(owner, "npm_bindings", ()):
+            if name in dev_only and link.short_path == links_dir + name:
+                missing.setdefault(name, {})[owner.label] = True
+    if missing:
+        fail("\n".join([
+            ("{}: {} depends on '{}', which the lockfile's {} importer lists " +
+             "only under devDependencies, so a consumer of the member does " +
+             "not get it. Did you mean to move it to dependencies in " +
+             "{}/package.json, or to peerDependencies (keeping it in " +
+             "devDependencies) if the consumer provides it, and then run " +
+             "`pnpm install --lockfile-only`?").format(
+                ctx.label,
+                ", ".join(sorted(missing[name])),
+                name,
+                ctx.attr.member_dir,
+                ctx.attr.member_dir,
+            )
+            for name in sorted(missing)
+        ]))
+
 def _npm_store_member_impl(ctx):
     parts = _store_parts(ctx.label.name)
     member = ctx.attr.member
@@ -338,6 +376,7 @@ def _npm_store_member_impl(ctx):
         files.extend(emitted.to_list())
     selected = {file: True for file in files}
     owners = info.owners.to_list()
+    _check_dev_only(ctx, member, owners)
     links = runtime_links(owners)
     if links:
         canonical = {file: canonical_runtime_file(file, links) for file in links if file in selected}
@@ -394,14 +433,21 @@ npm_store_member = rule(
             mandatory = True,
             doc = "The member's directory from the workspace root.",
         ),
+        "dev_only": attr.string_list(
+            doc = "The importer's devDependencies the tree does not link: " +
+                  "declared in no other section, not peers, and not the " +
+                  "`@types` package of a linked dependency. A compile that " +
+                  "binds one through the member's importer fails here.",
+        ),
         "deps": _DEPS,
     },
     toolchains = [TOOLS_TOOLCHAIN_TYPE],
     doc = """A workspace member's store tree, `node_modules/.pnpm/<name with /
 as +>@0.0.0/node_modules/<name>`: its `.js`, `.js.map`, `.d.ts` and data srcs
 at their package-relative paths, the package.json as built in place of the
-src; one declared symlink beside it per dependency the member's importer
-declares. Declared by `npm_virtual_store`.""",
+src; one declared symlink beside it per entry of the importer's dependencies
+and optionalDependencies, per devDependency its manifest also names as a peer,
+and per `@types` package of each of those. Declared by `npm_virtual_store`.""",
 )
 
 def _npm_store_hoist_impl(ctx):
@@ -579,6 +625,7 @@ def virtual_store(name, graph, members, files, package_dir):
             name = member_targets[index],
             member = members[member["path"]],
             member_dir = member["path"],
+            dev_only = member.get("dev_only", []),
             deps = edges(member["deps"], member["links"]),
             tags = ["manual"],
             visibility = ["//visibility:public"],

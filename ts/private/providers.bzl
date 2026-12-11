@@ -115,6 +115,14 @@ def label_text(label):
     text = str(label)
     return text[2:] if text.startswith("@@//") else text
 
+def types_twin(name):
+    """The `@types` package ts_compile binds beside a dep on npm package `name`, or None for an `@types` package."""
+    if name.startswith("@types/"):
+        return None
+    if name.startswith("@"):
+        return "@types/" + name[1:].replace("/", "__")
+    return "@types/" + name
+
 def _or_direct(transitive, direct):
     return direct if transitive == None else transitive
 

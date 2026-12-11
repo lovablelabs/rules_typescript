@@ -82,6 +82,7 @@ load(
     "//platforms:platforms.bzl",
     "PLATFORMS",
 )
+load("//ts/private:providers.bzl", "types_twin")
 
 _ALL_PLATFORMS = sorted(PLATFORMS)
 
@@ -494,11 +495,19 @@ def _store_graph(pnpm_lock, graph, importers, settings):
     tree with no dependency behind it, as it is absent from its repository's
     deps. The hoist is pnpm's over the whole graph, cycles kept.
 
+    A member's edges are its importer's dependencies and optionalDependencies,
+    the devDependencies its manifest also names as peers, and the `@types`
+    package of each of those, which ts_compile binds beside a dep. Its
+    `dev_only` names the devDependencies left out, its own build and test
+    tooling; the member's own targets reach those through its importer's
+    `node_modules`.
+
     Args:
         pnpm_lock: The lockfile's label.
         graph: struct(live, platforms_of, repo_of, deps_by_sid, dropped,
-            members): the extension's view of the lockfile, `members` as
-            {member path: npm name} for the members with a manifest.
+            members, peers): the extension's view of the lockfile, `members`
+            as {member path: npm name} for the members with a manifest, and
+            `peers` as {member path: {peer name: True}}.
         importers: parse_importers() of the lockfile.
         settings: Effective hoist settings of the lockfile package.
     """
@@ -538,9 +547,21 @@ def _store_graph(pnpm_lock, graph, importers, settings):
     for path in paths:
         importer = importers["importers"].get(path, {"deps": {}, "links": {}})
         name = graph.members[path]
+        peers = graph.peers.get(path, {})
+        dropped = {
+            dep_name: True
+            for dep_name in importers["dev_only"].get(path, {})
+            if dep_name not in peers
+        }
+        twins = {
+            types_twin(dep_name): True
+            for dep_name in importer["deps"].keys() + importer["links"].keys()
+            if dep_name not in dropped and types_twin(dep_name)
+        }
+        dev_only = {dep_name: True for dep_name in dropped if dep_name not in twins}
         deps = []
         for dep_name, dep_sid in importer["deps"].items():
-            if dep_sid not in live:
+            if dep_sid not in live or dep_name in dev_only:
                 continue
             aliased = live[dep_sid]["name"] != dep_name
             deps.append(edge(dep_sid, dep_name if aliased else ""))
@@ -552,8 +573,9 @@ def _store_graph(pnpm_lock, graph, importers, settings):
             "links": [
                 [member_index[linked], alias]
                 for alias, linked in importer["links"].items()
-                if linked in member_index
+                if linked in member_index and alias not in dev_only
             ],
+            "dev_only": sorted(dev_only),
         })
 
     lock = struct(
@@ -840,6 +862,7 @@ def declare_lazy_npm_repos(module_ctx, hub_name, pnpm_lock, patch_labels, npmrc)
     members = {}
     member_manifests = {}
     member_dirs = {}
+    member_peers = {}
     for path in sorted(candidates):
         manifest = _member_manifest(module_ctx, workspace_root, path)
         name = candidates[path]
@@ -861,6 +884,9 @@ def declare_lazy_npm_repos(module_ctx, hub_name, pnpm_lock, patch_labels, npmrc)
         members[label] = _member_entry(name, path)
         if manifest:
             member_manifests[label] = manifest.text
+            peers = manifest.decoded.get("peerDependencies")
+            if type(peers) == "dict":
+                member_peers[path] = {peer: True for peer in peers}
 
         # The member IS what that name means; two targets of one name would not load.
         aliases.pop(label, None)
@@ -898,6 +924,7 @@ def declare_lazy_npm_repos(module_ctx, hub_name, pnpm_lock, patch_labels, npmrc)
                     for label, path in member_dirs.items()
                     if label in member_manifests
                 },
+                peers = member_peers,
             ),
             importers,
             settings,
