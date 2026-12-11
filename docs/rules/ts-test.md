@@ -47,6 +47,13 @@ the compiled files.
 | `workers_pool` | `label` | `None` | The `NodeModulesInfo` importer or `NpmLinkInfo` member link declaring the pool imported by the config or its helper. When set, stages the pool for runtime and selects its Wrangler for config preparation. Otherwise preparation uses the first pool on the test's importer chain, including member links in `deps`. Gazelle derives the explicit owner from the resolved import |
 | `coverage_provider` | `string` | `""` | `test.coverage.provider`: `"v8"` (vitest's default) or `"istanbul"`. See [Coverage](#coverage) |
 | `size`, `timeout`, `tags`, `visibility` | | | Bazel's test attributes |
+| `exec_properties` | | | Bazel's common attribute, on every action of the test; a `test.` prefix limits a key to the TestRunner action |
+
+The check, lint, format and emit actions belong to a private program target,
+`<name>__native_program`. It is `manual`, so target patterns and tag filters see
+only the test. It gets the test's `tags` and its `exec_properties` without
+`test.` keys, so the two targets act as one Bazel test. A `select()` in
+`exec_properties` reaches the program whole, so it cannot hold `test.` keys.
 
 `config`, `config_srcs`, `config_node_modules`, `workers_pool`, `coverage_provider` and
 `wrangler_config` are the vitest runner's and an analysis error under the
