@@ -88,9 +88,9 @@ ts_compile → TsConfig action (<name>.tsconfig.json + <name>.options.json from
              root module's ts.lint() names a linter
 
 .ts = the default runtime boundary. With `emit = False`, a program
-retains TypeScript sources and validation without JavaScript or declaration
-emission; source-capable runners transform those inputs. Downstream emitted
-programs otherwise see .d.ts, not .ts source;
+writes its declarations under `<name>.types/` and retains TypeScript sources
+and validation without JavaScript; source-capable runners transform those
+inputs. Downstream programs see .d.ts, not .ts source;
 a ts_test under the target's tsconfig is the exception, one program with the
 compile over the .ts (docs/rules/ts-test.md § The Test's Program).
 Change implementation without changing .d.ts → no downstream recompilation.

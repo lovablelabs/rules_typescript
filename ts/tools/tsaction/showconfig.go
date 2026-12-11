@@ -366,9 +366,32 @@ func (a *actionConfig) build(effective *effectiveOptions, roots []string,
 		CompilerOptions: opts,
 		Include:         include,
 		Files:           files,
-		Exclude:         exclude,
+		Exclude:         append(exclude, programRootExcludes(a.out)...),
 		References:      []string{},
 	}, nil
+}
+
+// programRootScratch names the directories tsaction lays a program root in,
+// each a sibling of the tsconfig it writes and named for the same target.
+var programRootScratch = []string{"program", "emit", "declare", "lint"}
+
+// programRootExcludes keeps a program root out of the program read from it.
+//
+// A root holds the action's inputs at their logical paths and links the output
+// tree whole, the write path of an emit's --outDir; the root is itself under
+// that tree, so it is reachable through its own link. A chain whose `include`
+// names the directory above would take those staged inputs a second time, at a
+// path no --rootDir of an emit covers (TS6059).
+func programRootExcludes(out string) []string {
+	name := strings.TrimSuffix(path.Base(out), ".tsconfig.json")
+	if name == "" || name == path.Base(out) {
+		return nil
+	}
+	excludes := make([]string, 0, len(programRootScratch))
+	for _, scratch := range programRootScratch {
+		excludes = append(excludes, name+"."+scratch)
+	}
+	return excludes
 }
 
 // chainRoots is the chain's files, include and exclude, each from its writer's

@@ -107,7 +107,9 @@ ts_compile(
         ":declared_missing_source",
     ],
     emit = False,
-    deps = ["//tests/dev_server/lib:source_lib"],
+    # The module //tests/dev_server:dev_app also reaches through :lib. One
+    # program takes one owner per module, whatever each owner's `emit`.
+    deps = ["//tests/dev_server/lib"],
 )
 
 write_file(

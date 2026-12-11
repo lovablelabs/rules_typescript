@@ -2,7 +2,7 @@ load("//npm:defs.bzl", "node_modules", "node_modules_member")
 load("//npm/private:store.bzl", "npm_store_member")
 load("//npm/private:workspace_package.bzl", "npm_workspace_package")
 load("//ts:defs.bzl", "ts_binary", "ts_compile", "ts_test")
-load(":source_tests.bzl", "node_rejects_source_test", "source_actions_test")
+load(":source_tests.bzl", "node_rejects_source_test", "sibling_declarations_test", "source_actions_test")
 
 # gazelle:ignore
 
@@ -62,6 +62,14 @@ ts_compile(
     emit = False,
     tsconfig = "commonjs.json",
     deps = ["//tests/source_mode/lib:library"],
+)
+
+# entry.ts belongs to both :entry and :commonjs_without_emit_metadata, the case
+# that collided while a program without `emit` declared beside its sources.
+sibling_declarations_test(
+    name = "sibling_declarations_test",
+    emitting = ":entry",
+    target_under_test = ":commonjs_without_emit_metadata",
 )
 
 ts_compile(
