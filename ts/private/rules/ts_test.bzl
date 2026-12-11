@@ -341,7 +341,6 @@ def _ts_test_impl(ctx):
     program = compile_program(
         ctx,
         es_modules = runner.es_modules,
-        package_program = True,
         declarations = False,
     )
 
