@@ -93,6 +93,8 @@ type cachedListing struct {
 	// StaleDiagnostics says a patch took a JSON content edit, which may move tsgo's diagnostics.
 	StaleDiagnostics bool
 	Refused          string
+	// Scopes holds what each first-party package.json a resolution found told tsgo, by its path.
+	Scopes map[string]scopeFacts
 }
 
 type cachedCandidate struct {

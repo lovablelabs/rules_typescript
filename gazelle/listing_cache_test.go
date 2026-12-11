@@ -268,6 +268,12 @@ func TestListingCache_PatchedListingEqualsAFreshListing(t *testing.T) {
 			"app/src/b.ts":   "import { d } from './lib';\nexport const b = d;\n",
 			"app/src/lib.ts": "export const d = 3;\n",
 		}},
+		{name: "a version bump of the importers' package.json", edit: map[string]string{
+			"app/package.json": `{"name":"app","version":"2.0.0","scripts":{"build":"tsc"}}`,
+		}},
+		{name: "exports added to the importers' package.json that no import names", edit: map[string]string{
+			"app/package.json": `{"name":"app","exports":{"./a":"./src/a.ts"}}`,
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tree := patchFixture()
@@ -387,6 +393,29 @@ func TestListingCache_PatchRefusesWhatItDoesNotModel(t *testing.T) {
 			"app/src/t.js":      "/** @import { X } from 'dual' with { 'resolution\\u002dmode': 'require' } */\nexport const t = 1;\n",
 		}, edit: map[string]string{
 			"app/src/a.ts": "import { b } from './b';\nimport type { X } from 'dual';\nexport const a = b;\nexport type A = typeof X;\n",
+		}},
+		{name: "a type added to the importers' package.json", edit: map[string]string{
+			"app/package.json": `{"name":"app","type":"commonjs"}`,
+		}},
+		{name: "exports changed under an import of the package's own name", start: map[string]string{
+			"app/package.json": `{"name":"app","exports":{"./b":"./src/b.ts"}}`,
+			"app/src/a.ts":     "import { b } from 'app/b';\nexport const a = b;\n",
+		}, edit: map[string]string{
+			"app/package.json": `{"name":"app","exports":{"./b":"./src/lib/d.ts"}}`,
+		}},
+		{name: "exports changed in a package.json with an empty name that an import resolves through", start: map[string]string{
+			"app/package.json": `{"name":"","exports":{"./b":"./src/b.ts"}}`,
+			"app/src/a.ts":     "import { b } from 'b';\nexport const a = b;\n",
+		}, edit: map[string]string{
+			"app/package.json": `{"name":"","exports":{"./b":"./src/lib/d.ts"}}`,
+		}},
+		{name: "types changed in the package.json of an ancestor directory an import names", start: map[string]string{
+			"app/src/lib/package.json": `{"types":"./one.ts"}`,
+			"app/src/lib/one.ts":       "export const one = 1;\n",
+			"app/src/lib/two.ts":       "export const two = 2;\n",
+			"app/src/lib/x/y.ts":       "export * from '..';\n",
+		}, edit: map[string]string{
+			"app/src/lib/package.json": `{"types":"./two.ts"}`,
 		}},
 		{name: "an added file importing a package an import type resolves with a resolution-mode", start: map[string]string{
 			"app/src/t.ts": "export type T = import('dual', { with: { 'resolution-mode': 'require' } }).X;\n",
