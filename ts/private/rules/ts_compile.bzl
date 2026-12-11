@@ -980,10 +980,14 @@ def compile_program(
             runtime_files[src] = runtime
         elif src in own_assets:
             asset_files.append((src, own_assets[src], runtime))
+
+    # A consumer reading this program's declarations resolves the manifest's
+    # types conditions, so the as-built one is written whenever it declares.
+    manifest_as_built = emit or layout.moved or declarations
     manifest = None
     for src in data_srcs + scope_inputs:
         if src.owner.package == pkg and src.owner.workspace_root == ctx.label.workspace_root and _package_relative_path(src, pkg) == "package.json":
-            if emit or layout.moved:
+            if manifest_as_built:
                 manifest = ctx.actions.declare_file(
                     "{}.package.json".format(ctx.label.name),
                 )
@@ -1087,7 +1091,7 @@ def compile_program(
             placed_assets[destination] = original
             data_staged.append(published)
             asset_files.append((original, coordinate, published))
-    if manifest and (emit or layout.moved):
+    if manifest and manifest_as_built:
         prefix = manifest_source.short_path[:-len(manifest_source.basename)]
         logical_prefix = _logical_path(manifest_source)[:-len(manifest_source.basename)]
         targets = [
@@ -1114,7 +1118,15 @@ def compile_program(
             for source, declaration in declaration_files.items()
             if _logical_path(source).startswith(logical_prefix) and source != declaration
         ]
-        manifest_action(ctx, manifest_source, manifest, tsx_extension if emit else None, targets, declaration_targets if emit else None)
+        manifest_action(
+            ctx,
+            manifest_source,
+            manifest,
+            tsx_extension if emit else None,
+            targets,
+            declaration_targets if (emit or declarations) else None,
+            emitted_js = emit,
+        )
     module_pairs = runtime_files.items() + dependency_pairs + linked_modules
     module_pairs += [
         (source, runtime)
@@ -1183,7 +1195,7 @@ def compile_program(
     package_scopes = [src for src in data_srcs if src.basename == "package.json"]
 
     # Consumers read the as-built manifest in place of the scope it replaces.
-    replaced_scope = manifest_source if manifest and (emit or layout.moved) else None
+    replaced_scope = manifest_source if manifest and manifest_as_built else None
     editor_inputs = check_srcs + dts_outputs + published_dts + declaration_links + [
         src if src.is_source else data_sources.get(src, src)
         for src in data_srcs
