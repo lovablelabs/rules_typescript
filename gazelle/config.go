@@ -419,6 +419,13 @@ func configureTsConfig(c *config.Config, rel string, f *rule.File, dirInfo func(
 		case !errors.Is(err, fs.ErrNotExist):
 			fatalf("typescript: %s: %v", pnpmLockfileName, err)
 		}
+		if dropParsesOnLeave {
+			var packages map[string]string
+			if tc.lock != nil {
+				packages = tc.lock.packageScopes
+			}
+			tc.programs.startParseScopes(c.RepoRoot, packages)
+		}
 	}
 
 	tc.programs.recordEmissionConsumers(c, rel)

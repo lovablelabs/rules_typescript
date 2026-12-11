@@ -510,6 +510,8 @@ func (d *stateHasher) protoStore(p *protoStore) {
 	sortedEach(d, p.runtimeImports, d.str)
 }
 
+// npmLock leaves out memberLabels, built from members, and packageScopes,
+// which only scopes the parse drops no listing changes with.
 func (d *stateHasher) npmLock(l *npmLock) {
 	if l == nil {
 		d.int(0)
@@ -768,8 +770,9 @@ func (d *stateHasher) generatedPackage(g generatedPackage) {
 
 // store digests every field Resolve and AfterResolvingDeps may read. Left
 // out: memo is rebuilt once the first Resolve sets index, prefetch is stopped
-// and empty, protoIndex and holdingIndex are memos of the emission rules,
-// frozen is set only on a worker's view, and prerefreshed only within selectInputs.
+// and empty, parseScopes only drops parses no listing changes with,
+// protoIndex and holdingIndex are memos of the emission rules, frozen is set
+// only on a worker's view, and prerefreshed only within selectInputs.
 func (d *stateHasher) store(s *programStore) {
 	d.config(s.repoConfig)
 	d.emission(s.emission)
