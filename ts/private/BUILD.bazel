@@ -12,9 +12,12 @@ exports_files([
     "wrangler_test_config.mjs",
 ])
 
-# //tests/api_surface:providers_surface_test reads the providers out of it.
+# //tests/api_surface reads the providers and ts_binary's attributes out of them.
 exports_files(
-    ["providers.bzl"],
+    [
+        "providers.bzl",
+        "ts_binary.bzl",
+    ],
     visibility = ["//tests/api_surface:__pkg__"],
 )
 

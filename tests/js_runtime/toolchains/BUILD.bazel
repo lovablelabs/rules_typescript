@@ -1,0 +1,39 @@
+"""The js_runtime_type toolchains of js_runtime = "marked".
+
+MODULE.bazel registers this package's toolchains after //ts/toolchain:all.
+The runtime is a copy of the default node for each platform, named
+marked_node: a copy, not a symlink, so the real path a program reads from
+inside the process keeps the name. runtime_name and args_prefix are set, so
+the tests can see both reach JsRuntimeInfo and the launcher.
+"""
+
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
+load("//ts/toolchain:defs.bzl", "js_runtime_toolchains")
+
+_PLATFORMS = [
+    "darwin_amd64",
+    "darwin_arm64",
+    "linux_amd64",
+    "linux_arm64",
+    "windows_amd64",
+]
+
+[
+    copy_file(
+        name = "marked_node_" + platform,
+        src = "@nodejs_{}//:node_bin".format(platform),
+        out = platform + "/marked_node",
+        allow_symlink = False,
+        is_executable = True,
+        tags = ["manual"],
+    )
+    for platform in _PLATFORMS
+]
+
+js_runtime_toolchains(
+    name = "marked",
+    args_prefix = ["--title=marked-runtime"],
+    binaries = {platform: ":marked_node_" + platform for platform in _PLATFORMS},
+    runtime = "marked",
+    runtime_name = "marked",
+)

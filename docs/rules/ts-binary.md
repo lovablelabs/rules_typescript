@@ -31,6 +31,7 @@ ts_binary(
 | `external` | `string_list` | `[]` | Module specifiers to leave external |
 | `define` | `string_dict` | `{}` | Global constant replacements |
 | `node_modules` | `label` | `None` | The importer's [`node_modules`](node-modules.md) target: its links and store trees are runfiles and the directory is on `NODE_PATH` |
+| `js_runtime` | `string` | `""` | The registered runtime the binary runs on: the value of `//ts/toolchain:js_runtime` a `js_runtime_toolchains` call matches, such as `"node26"` or `"bun1"`. Empty runs on the default runtime. Only the edge to the runtime changes configuration; the binary and its deps build as without it. See [Named Runtimes](providers.md#named-runtimes) |
 
 ## A JavaScript File as the Entry Point
 

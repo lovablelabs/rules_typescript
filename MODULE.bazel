@@ -392,6 +392,14 @@ register_toolchains(
     dev_dependency = True,
 )
 
+# The runtime toolchains of js_runtime = "marked", which only //tests/js_runtime's
+# targets set. Registered after //ts/toolchain:all, whose default runtime
+# toolchains would shadow them if they matched the name too.
+register_toolchains(
+    "//tests/js_runtime/toolchains:all",
+    dev_dependency = True,
+)
+
 # Gated on //tests/runtime_tools:tools, which only that package's tests set.
 register_toolchains(
     "//tests/runtime_tools:probe_toolchain",

@@ -1,0 +1,93 @@
+"""`js_runtime` selects the js_runtime_type toolchain a program runs on.
+
+//tests/js_runtime/toolchains declares the toolchains of js_runtime =
+"marked" with js_runtime_toolchains: a copy of the default node named
+marked_node, runtime_name "marked" and an args_prefix that sets
+process.title. :named_test sets js_runtime and asserts, from inside the
+process, the executable's real path and the title. :default_test sets none
+and asserts the default node, so the named toolchains never match an empty
+js_runtime and the default ones never match "marked", although the default
+ones are registered first.
+
+:named_binary_test and :default_binary_test pin the same for ts_binary at
+analysis: the launcher config and the runfiles name the marked copy, or not,
+and the resolved JsRuntimeInfo's runtime_name is "marked".
+:unregistered_runtime_test pins that a name no toolchain matches fails
+analysis instead of running on no runtime.
+
+The named tests fail when the programs' edge to their runtime loses its
+transition: the runtime is then resolved with no name.
+
+:shared_configuration_test pins what the transition must not do: every target
+under :named_test except the runtime edge, its node_modules tree and npm deps
+included, is configured as under :default_test.
+"""
+
+load("//ts:defs.bzl", "ts_binary", "ts_test")
+load(
+    ":js_runtime_tests.bzl",
+    "default_runtime_test",
+    "named_runtime_test",
+    "shared_configuration_test",
+    "unregistered_runtime_test",
+)
+
+ts_test(
+    name = "named_test",
+    srcs = ["named.test.ts"],
+    emit = True,  # keep
+    js_runtime = "marked",
+    node_modules = "//tests/npm:node_modules",
+    runner = "//ts/runners:node_test",
+    deps = ["@npm//:types_node"],
+)
+
+ts_test(
+    name = "default_test",
+    srcs = ["default.test.ts"],
+    emit = True,  # keep
+    node_modules = "//tests/npm:node_modules",
+    runner = "//ts/runners:node_test",
+    deps = ["@npm//:types_node"],
+)
+
+ts_binary(
+    name = "named_binary",
+    entry_point = "main.mjs",
+    js_runtime = "marked",
+    tags = ["manual"],
+)
+
+ts_binary(
+    name = "default_binary",
+    entry_point = "main.mjs",
+    tags = ["manual"],
+)
+
+named_runtime_test(
+    name = "named_binary_test",
+    target_under_test = ":named_binary",
+)
+
+default_runtime_test(
+    name = "default_binary_test",
+    target_under_test = ":default_binary",
+)
+
+ts_binary(
+    name = "unregistered_binary",
+    entry_point = "main.mjs",
+    js_runtime = "unregistered",
+    tags = ["manual"],
+)
+
+unregistered_runtime_test(
+    name = "unregistered_runtime_test",
+    target_under_test = ":unregistered_binary",
+)
+
+shared_configuration_test(
+    name = "shared_configuration_test",
+    default = ":default_test",
+    target_under_test = ":named_test",
+)
