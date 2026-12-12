@@ -271,9 +271,6 @@ func TestListingCache_PatchedListingEqualsAFreshListing(t *testing.T) {
 		{name: "a version bump of the importers' package.json", edit: map[string]string{
 			"app/package.json": `{"name":"app","version":"2.0.0","scripts":{"build":"tsc"}}`,
 		}},
-		{name: "exports added to the importers' package.json that no import names", edit: map[string]string{
-			"app/package.json": `{"name":"app","exports":{"./a":"./src/a.ts"}}`,
-		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tree := patchFixture()
@@ -397,6 +394,9 @@ func TestListingCache_PatchRefusesWhatItDoesNotModel(t *testing.T) {
 		{name: "a type added to the importers' package.json", edit: map[string]string{
 			"app/package.json": `{"name":"app","type":"commonjs"}`,
 		}},
+		{name: "exports added to the importers' package.json that no import of its own names", edit: map[string]string{
+			"app/package.json": `{"name":"app","exports":{"./a":"./src/a.ts"}}`,
+		}},
 		{name: "exports changed under an import of the package's own name", start: map[string]string{
 			"app/package.json": `{"name":"app","exports":{"./b":"./src/b.ts"}}`,
 			"app/src/a.ts":     "import { b } from 'app/b';\nexport const a = b;\n",
@@ -437,6 +437,63 @@ func TestListingCache_PatchRefusesWhatItDoesNotModel(t *testing.T) {
 				t.Errorf("the edit was patched instead of listed again (%d runs)", l.runs)
 			}
 		})
+	}
+}
+
+// An import of a workspace package through a node_modules symlink reads that
+// package's package.json, and the listing records no read of it: only the
+// package's own sources record it, as their scope.
+func TestListingCache_ExportsEditedInASymlinkedWorkspacePackageRelistsItsImporter(t *testing.T) {
+	for _, tc := range []struct{ name, uiSrc string }{
+		{"ui source with a bare import", "import { dep } from 'dep';\nexport const b = dep;\n"},
+		{"ui source with a relative import", "import { c } from './c';\nexport const b = c;\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newListingRuns(t, map[string]string{
+				"app/package.json":                 `{"name":"app"}`,
+				"app/tsconfig.json":                patchFixtureConfig,
+				"app/src/a.ts":                     "import { b } from 'ui/b';\nexport const a = b;\n",
+				"ui/package.json":                  `{"name":"ui","exports":{"./b":"./src/b.ts"}}`,
+				"ui/src/b.ts":                      tc.uiSrc,
+				"ui/src/b2.ts":                     "export const b = 2;\n",
+				"ui/src/c.ts":                      "export const c = 1;\n",
+				"ui/node_modules/dep/package.json": `{"name":"dep","types":"index.d.ts"}`,
+				"ui/node_modules/dep/index.d.ts":   "export declare const dep: number;\n",
+			})
+			if err := os.MkdirAll(filepath.Join(l.root, "app/node_modules"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("../../ui", filepath.Join(l.root, "app/node_modules/ui")); err != nil {
+				t.Fatal(err)
+			}
+			l.list("app/tsconfig.json")
+			writeWorkspace(t, l.root, map[string]string{
+				"ui/package.json": `{"name":"ui","exports":{"./b":"./src/b2.ts"}}`,
+			})
+			patched := l.list("app/tsconfig.json")
+			if diff := listingDifference(patched, l.fresh("app/tsconfig.json")); diff != "" {
+				t.Errorf("the cached listing differs from tsgo's (%d runs):\n%s", l.runs, diff)
+			}
+		})
+	}
+}
+
+// A package.json rewritten after the run took its stat line vouches for no
+// listing: tsgo may have read the older bytes.
+func TestListingCache_ScopeFactsReadPastTheRunsStatLineAreNotRecorded(t *testing.T) {
+	saved := listingStats
+	listingStats = &incremental.StatCache{}
+	t.Cleanup(func() { listingStats = saved })
+	file := filepath.Join(t.TempDir(), "package.json")
+	if err := os.WriteFile(file, []byte(`{"name":"app"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	listingStats.Line(file)
+	if err := os.WriteFile(file, []byte(`{"name":"app","exports":{"./a":"./a.ts"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if facts, ok := scopeFactsOf(file); ok {
+		t.Errorf("recorded %+v, read past the run's stat line", facts)
 	}
 }
 

@@ -43,7 +43,7 @@ var (
 		Refused               string
 		Scopes                map[string]scopeFacts
 	}{})
-	_ = scopeFacts(struct{ Name, Type, Exports string }{})
+	_ = scopeFacts(struct{ Name, Type, Entries string }{})
 	_ = cachedCandidate(struct {
 		From, Specifier, Path string
 		File, Metadata        bool
@@ -289,7 +289,7 @@ func (e *listingEncoder) rest(l *cachedListing) {
 		e.string(file)
 		e.string(l.Scopes[file].Name)
 		e.string(l.Scopes[file].Type)
-		e.string(l.Scopes[file].Exports)
+		e.string(l.Scopes[file].Entries)
 	}
 }
 
@@ -642,7 +642,7 @@ func (d *listingDecoder) rest(l *cachedListing) {
 		l.Scopes = make(map[string]scopeFacts, min(n, maxPrealloc))
 		for range n {
 			file := d.string()
-			l.Scopes[file] = scopeFacts{Name: d.string(), Type: d.string(), Exports: d.string()}
+			l.Scopes[file] = scopeFacts{Name: d.string(), Type: d.string(), Entries: d.string()}
 		}
 	}
 }

@@ -12,16 +12,22 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/mikn/rules_typescript/gazelle/incremental"
 	"github.com/mikn/rules_typescript/ts/tools/explainfiles"
 )
 
-// scopeFacts is what tsgo takes from a package.json that scopes an importing
-// file: its type, for the importer's module format, and for a bare specifier
-// under the package's own name, its name, exports and typesVersions. Exports
-// digests the last two, "" when the package has neither.
+// scopeFacts is what tsgo can take from a package.json that scopes an
+// importing file: its name and type, and the fields that pick a file for an
+// import of the package. Entries digests those fields, "" when the package has
+// none. A package reached through a node_modules symlink is resolved by the
+// same fields, and its listing records no read of them.
 type scopeFacts struct {
-	Name, Type, Exports string
+	Name, Type, Entries string
 }
+
+// scopeEntryFields are the package.json fields tsgo reads to pick the file
+// an import of the package resolves to.
+var scopeEntryFields = []string{"exports", "imports", "main", "types", "typings", "typesVersions"}
 
 // readScopes reads the facts of each first-party package.json that exists.
 func readScopes(repoRoot string, found []string) map[string]scopeFacts {
@@ -56,6 +62,8 @@ func scopeFactsOf(file string) (scopeFacts, bool) {
 	}
 	var r scopeRead
 	r.facts, r.ok = readScopeFacts(file)
+	// Facts read from bytes newer than the run's stat line would vouch for a listing tsgo made from older ones.
+	r.ok = r.ok && incremental.EntryLine(file) == listingStats.Line(file)
 	readScopeMemo.Store(key, r)
 	return r.facts, r.ok
 }
@@ -71,26 +79,26 @@ func readScopeFacts(file string) (scopeFacts, bool) {
 		return scopeFacts{}, false
 	}
 	facts := scopeFacts{Name: string(pkg["name"]), Type: string(pkg["type"])}
-	if len(pkg["exports"]) > 0 || len(pkg["typesVersions"]) > 0 {
+	if slices.ContainsFunc(scopeEntryFields, func(f string) bool { return len(pkg[f]) > 0 }) {
 		var compact bytes.Buffer
-		for _, field := range []json.RawMessage{pkg["exports"], pkg["typesVersions"]} {
-			if len(field) > 0 && json.Compact(&compact, field) != nil {
+		for _, f := range scopeEntryFields {
+			if len(pkg[f]) > 0 && json.Compact(&compact, pkg[f]) != nil {
 				return scopeFacts{}, false
 			}
 			compact.WriteByte(0)
 		}
 		sum := sha256.Sum256(compact.Bytes())
-		facts.Exports = hex.EncodeToString(sum[:])
+		facts.Entries = hex.EncodeToString(sum[:])
 	}
 	return facts, true
 }
 
 // scopeKept reports whether a package.json c found, rewritten since the
-// listing, still resolves c's specifier as it did. When it scopes the importer,
-// tsgo reads it for the importer's module format and, for a bare specifier, a
-// self-reference: only the type, the name and, for a specifier under the name,
-// the exports matter. A # or paths-mapped specifier, or a package.json that
-// does not scope the importer, such as a directory import's, is resolved again.
+// listing, still resolves c's specifier as it did: its name, type and entry
+// fields are unchanged. When it scopes the importer, tsgo reads it for the
+// importer's module format and a self-reference. A # or paths-mapped
+// specifier, or a package.json that does not scope the importer, such as a
+// directory import's, is resolved again.
 func (t *patcher) scopeKept(c resolutionCandidate) bool {
 	if c.kind == explainfiles.TypeReference {
 		return false
@@ -111,28 +119,7 @@ func (t *patcher) scopeKept(c resolutionCandidate) bool {
 	}
 	old, known := t.entry.Scopes[c.path]
 	now, ok := scopeFactsOf(t.abs(c.path))
-	if !known || !ok || old.Name != now.Name || old.Type != now.Type {
-		return false
-	}
-	if old.Exports == now.Exports {
-		return true
-	}
-	if relativeSpecifier(c.specifier) {
-		return true
-	}
-	var name string
-	if json.Unmarshal([]byte(now.Name), &name) != nil {
-		return false
-	}
-	return !selfReference(c.specifier, name)
-}
-
-// selfReference reports whether tsgo resolves a bare specifier through the
-// package named name, which it matches by path segments: "" matches every
-// specifier and a trailing slash is dropped.
-func selfReference(specifier, name string) bool {
-	name = strings.TrimSuffix(name, "/")
-	return name == "" || specifier == name || strings.HasPrefix(specifier, name+"/")
+	return known && ok && old == now
 }
 
 // pathsMatch reports whether a paths pattern of the program's config matches the specifier.
