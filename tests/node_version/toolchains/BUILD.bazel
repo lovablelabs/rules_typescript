@@ -1,0 +1,14 @@
+"""The js_runtime_type toolchains of node_version = "marked".
+
+MODULE.bazel registers this package's toolchains after //ts/toolchain:all.
+Their runtime is @marked_<platform>//:node_bin, a copy of the default node
+named marked_node (//tests/node_version:marked_node.bzl).
+"""
+
+load("//ts/toolchain:defs.bzl", "js_runtime_toolchains")
+
+js_runtime_toolchains(
+    name = "marked",
+    node_version = "marked",
+    repository_prefix = "marked",
+)

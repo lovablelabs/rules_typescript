@@ -1,0 +1,91 @@
+"""`node_version` selects the js_runtime_type toolchain a program runs on.
+
+//tests/node_version/toolchains declares the toolchains of node_version =
+"marked", whose runtime is a copy of the default node named marked_node.
+:versioned_test sets node_version and asserts, from inside the process, that
+the executable's real path ends in marked_node. :default_test sets none and
+asserts the default node, so the versioned toolchains never match an empty
+node_version and the default ones never match "marked", although the default
+ones are registered first.
+
+:versioned_binary_test and :default_binary_test pin the same for ts_binary at
+analysis: the launcher config and the runfiles name the marked copy, or not.
+:unregistered_version_test pins that a version no toolchain matches fails
+analysis instead of running on no runtime.
+
+The versioned tests fail when the programs' edge to their runtime loses its
+transition: the runtime is then resolved with no version.
+
+:shared_configuration_test pins what the transition must not do: every target
+under :versioned_test except the runtime edge, its node_modules tree and npm
+deps included, is configured as under :default_test.
+"""
+
+load("//ts:defs.bzl", "ts_binary", "ts_test")
+load(
+    ":node_version_tests.bzl",
+    "default_runtime_test",
+    "shared_configuration_test",
+    "unregistered_version_test",
+    "versioned_runtime_test",
+)
+
+ts_test(
+    name = "versioned_test",
+    srcs = ["versioned.test.ts"],
+    emit = True,  # keep
+    node_modules = "//tests/npm:node_modules",
+    node_version = "marked",
+    runner = "//ts/runners:node_test",
+    deps = ["@npm//:types_node"],
+)
+
+ts_test(
+    name = "default_test",
+    srcs = ["default.test.ts"],
+    emit = True,  # keep
+    node_modules = "//tests/npm:node_modules",
+    runner = "//ts/runners:node_test",
+    deps = ["@npm//:types_node"],
+)
+
+ts_binary(
+    name = "versioned_binary",
+    entry_point = "main.mjs",
+    node_version = "marked",
+    tags = ["manual"],
+)
+
+ts_binary(
+    name = "default_binary",
+    entry_point = "main.mjs",
+    tags = ["manual"],
+)
+
+versioned_runtime_test(
+    name = "versioned_binary_test",
+    target_under_test = ":versioned_binary",
+)
+
+default_runtime_test(
+    name = "default_binary_test",
+    target_under_test = ":default_binary",
+)
+
+ts_binary(
+    name = "unregistered_binary",
+    entry_point = "main.mjs",
+    node_version = "unregistered",
+    tags = ["manual"],
+)
+
+unregistered_version_test(
+    name = "unregistered_version_test",
+    target_under_test = ":unregistered_binary",
+)
+
+shared_configuration_test(
+    name = "shared_configuration_test",
+    default = ":default_test",
+    target_under_test = ":versioned_test",
+)

@@ -28,6 +28,40 @@ external_test_sources(
     dev_dependency = True,
 )
 
+# The runtime of //tests/node_version/toolchains, in rules_nodejs's repository
+# layout: one `marked_<platform>` repository per platform.
+marked_node = use_repo_rule("//tests/node_version:marked_node.bzl", "marked_node")
+
+marked_node(
+    name = "marked_darwin_amd64",
+    dev_dependency = True,
+    platform = "darwin_amd64",
+)
+
+marked_node(
+    name = "marked_darwin_arm64",
+    dev_dependency = True,
+    platform = "darwin_arm64",
+)
+
+marked_node(
+    name = "marked_linux_amd64",
+    dev_dependency = True,
+    platform = "linux_amd64",
+)
+
+marked_node(
+    name = "marked_linux_arm64",
+    dev_dependency = True,
+    platform = "linux_arm64",
+)
+
+marked_node(
+    name = "marked_windows_amd64",
+    dev_dependency = True,
+    platform = "windows_amd64",
+)
+
 external_cjs = use_repo_rule("//tests/vitest/commonjs:external_cjs.bzl", "external_cjs")
 
 external_cjs(
@@ -389,6 +423,14 @@ use_repo(
 # itself the root module, i.e. for this repo's own tests.
 register_toolchains(
     "//ts/toolchain:all",
+    dev_dependency = True,
+)
+
+# The runtime toolchains of node_version = "marked", which only
+# //tests/node_version's targets set. Registered after //ts/toolchain:all, whose
+# default runtime toolchains would shadow them if they matched the version too.
+register_toolchains(
+    "//tests/node_version/toolchains:all",
     dev_dependency = True,
 )
 

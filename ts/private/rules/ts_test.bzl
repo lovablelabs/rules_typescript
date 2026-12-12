@@ -30,8 +30,8 @@ load("//ts/private:node_modules.bzl", "importer_chain", "importer_linking", "npm
 load("//ts/private:providers.bzl", "NodeModulesInfo", "NpmLinkInfo", "NpmPackageInfo", "TsInfo", "TsTestRunnerInfo", "canonical_runtime_file", "is_javascript", "require_emitted_inputs", "require_runtime_scopes", "runtime_links", "runtime_mappings", "runtime_scope_destinations", "runtime_scope_index")
 load(
     "//ts/private:runtime.bzl",
-    "JS_RUNTIME_TOOLCHAIN_TYPE",
-    "get_js_runtime",
+    "PROGRAM_RUNTIME_ATTRS",
+    "program_js_runtime",
 )
 load("//ts/private:runtime_tools.bzl", "program_runtime_tools")
 load("//ts/private:toolchain.bzl", "TOOLS_TOOLCHAIN_TYPE")
@@ -390,7 +390,7 @@ def _ts_test_impl(ctx):
 
     runtime_binary = None
     runtime_args = []
-    js_runtime = get_js_runtime(ctx)
+    js_runtime = program_js_runtime(ctx)
     if js_runtime:
         runtime_binary = js_runtime.runtime_binary
         runtime_args = js_runtime.args_prefix
@@ -632,6 +632,13 @@ _TEST_ATTRS = {
         default = Label("//ts/runners:vitest"),
         providers = [TsTestRunnerInfo],
     ),
+    "node_version": attr.string(
+        doc = "The Node version the tests run on, on either runner: the " +
+              "value of //ts/toolchain:node_version a js_runtime_toolchains " +
+              "call matches. Empty runs on the workspace's default runtime. " +
+              "Only the program's edge to its runtime changes configuration; " +
+              "the test and its deps build as without it.",
+    ),
     "env": attr.string_dict(
         doc = "Additional environment variables for the test.",
     ),
@@ -689,10 +696,9 @@ _TEST_ATTRS = {
 _ts_test_program = rule(
     implementation = _ts_test_impl,
     executable = True,
-    attrs = TS_COMPILE_ATTRS | _TEST_ATTRS | WORKERS_POOL_ATTRS | NATIVE_PROGRAM_ATTRS,
+    attrs = TS_COMPILE_ATTRS | _TEST_ATTRS | WORKERS_POOL_ATTRS | NATIVE_PROGRAM_ATTRS | PROGRAM_RUNTIME_ATTRS,
     fragments = ["platform"],
     toolchains = TS_COMPILE_TOOLCHAINS + LAUNCHER_TOOLCHAINS + [
-        config_common.toolchain_type(JS_RUNTIME_TOOLCHAIN_TYPE, mandatory = False),
     ],
 )
 

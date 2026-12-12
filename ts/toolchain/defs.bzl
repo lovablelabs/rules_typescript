@@ -1,11 +1,11 @@
 """The toolchain contract of rules_typescript.
 
 Everything a rule outside this ruleset needs in order to run oxc, tsgo, the Go
-tools, the launcher or a JavaScript runtime, and the rule declaring the tools a
-launched program spawns: the toolchain type labels to
-declare, the providers they carry, and the accessors that unwrap them.  The
-implementations live in //ts/private, which by convention is loadable only
-from within //ts.
+tools, the launcher or a JavaScript runtime, the rule declaring the tools a
+launched program spawns, and the macro declaring the runtime toolchains of one
+Node version: the toolchain type labels to declare, the providers they carry,
+and the accessors that unwrap them.  The implementations live in //ts/private,
+which by convention is loadable only from within //ts.
 """
 
 load(
@@ -15,6 +15,7 @@ load(
     _JsRuntimeInfo = "JsRuntimeInfo",
     _get_js_runtime = "get_js_runtime",
     _get_js_tool = "get_js_tool",
+    _js_runtime_toolchains = "js_runtime_toolchains",
 )
 load(
     "//ts/private:runtime_tools.bzl",
@@ -63,3 +64,4 @@ get_js_tool = _get_js_tool
 get_runtime_tools = _get_runtime_tools
 
 ts_runtime_tools = _ts_runtime_tools
+js_runtime_toolchains = _js_runtime_toolchains

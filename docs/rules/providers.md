@@ -229,9 +229,9 @@ the member.
 
 ## Toolchain Contract
 
-`@rules_typescript//ts/toolchain:defs.bzl` exports twenty-one names: seven
-toolchain type labels, six providers, seven accessors, and the
-`ts_runtime_tools` rule.
+`@rules_typescript//ts/toolchain:defs.bzl` exports twenty-two names: seven
+toolchain type labels, six providers, seven accessors, the
+`ts_runtime_tools` rule and the `js_runtime_toolchains` macro.
 
 ```python
 load(
@@ -256,6 +256,7 @@ load(
     "get_runtime_tools",
     "get_tools_toolchain",
     "get_tsgo_toolchain",
+    "js_runtime_toolchains",
     "ts_runtime_tools",
 )
 ```
@@ -333,8 +334,9 @@ when none resolved.
 instance: one oxc toolchain, built from source by rules_rs for whichever exec
 platform runs the build; one tsgo toolchain per platform in `TSGO_PLATFORMS`,
 constrained on the exec platform; one source-built tools toolchain for the execution platform and one source-built launcher toolchain per supported target platform; one Node runtime toolchain
-per platform in `NODE_PLATFORMS`, constrained on the target platform; and one
-Node tool toolchain per platform, constrained on the exec platform.
+per platform in `NODE_PLATFORMS`, constrained on the target platform and
+matching only an empty `//ts/toolchain:node_version`; and one Node tool
+toolchain per platform, constrained on the exec platform.
 `runtime_tools_type` has no instance there: a workspace declares one with
 `ts_runtime_tools` and registers it itself ([Runtime Tools
 ](../guides/runtime-tools.md)).
@@ -356,6 +358,97 @@ With no call the lockfile is rules_typescript's own
 for a release no lockfile states, downloaded unverified;
 `package = "@typescript/native-preview"` selects the nightly, whose binary is
 `lib/tsgo`. `TsgoToolchainInfo.tsgo_binary` is that file either way.
+
+### Versioned Runtimes
+
+`js_runtime_type` resolves by platform, so without more every program for one
+platform runs on one Node. A program can run on another one, in the same build
+as the rest:
+
+- `//ts/toolchain:node_version` is a string flag, the version a program's
+  runtime should be. It is empty by default, which is the workspace's default
+  runtime: the toolchains `//ts/toolchain:all` registers carry
+  `target_settings = ["//ts/toolchain:default_node_version"]` and match only
+  then.
+- `js_runtime_toolchains(name, node_version, repository_prefix)` declares one
+  `js_runtime_type` toolchain per platform in `NODE_PLATFORMS`, over
+  `@<repository_prefix>_<platform>//:node_bin`, the repositories
+  `node.toolchain(name = "<repository_prefix>", ...)` from rules_nodejs
+  writes. Each matches only while the flag equals `node_version`.
+- `ts_test` and `ts_binary` take `node_version`. The program behind each has
+  one dependency, `//ts/toolchain:resolved_js_runtime`, that resolves
+  `js_runtime_type` and returns its `JsRuntimeInfo`. A transition on that edge
+  alone sets the flag to the program's `node_version`, so that one target
+  resolves the version's toolchain. An empty value leaves the edge in the
+  program's configuration.
+
+A default and a versioned toolchain never match the same configuration, so
+the order of `register_toolchains` calls does not matter. A default runtime
+toolchain a workspace declares itself in place of `//ts/toolchain:all`'s needs
+the same `target_settings`, or it matches every version and, registered first,
+shadows them.
+
+`use_repo` the platforms the build targets: the toolchain of a platform whose
+repository is not visible fails only when resolution selects it.
+
+Only the edge to the runtime changes configuration. The target, its deps and
+its `node_modules` tree build in the configuration they would have without
+`node_version`, so a versioned and an unversioned test share them. On the
+other side of the edge sit `resolved_js_runtime` and the toolchain's binary,
+which for rules_nodejs is a source file of the Node repository: no action
+builds a second time. A version no registered toolchain matches fails
+analysis.
+
+Node 26 for one tree, from a `.nvmrc` beside it:
+
+```python
+# MODULE.bazel
+node = use_extension("@rules_nodejs//nodejs:extensions.bzl", "node")
+node.toolchain(
+    name = "nodejs",
+    node_version_from_nvmrc = "//:.nvmrc",
+)
+node.toolchain(
+    name = "node26",
+    node_version_from_nvmrc = "//infra/buildkite:.nvmrc",
+)
+use_repo(
+    node,
+    "node26_darwin_amd64",
+    "node26_darwin_arm64",
+    "node26_linux_amd64",
+    "node26_linux_arm64",
+    "node26_windows_amd64",
+)
+
+register_toolchains(
+    "@rules_typescript//ts/toolchain:all",
+    "//tools/node:all",
+)
+```
+
+```python
+# tools/node/BUILD.bazel
+load("@rules_typescript//ts/toolchain:defs.bzl", "js_runtime_toolchains")
+
+js_runtime_toolchains(
+    name = "node26",
+    node_version = "26",
+    repository_prefix = "node26",
+)
+```
+
+```python
+# infra/buildkite/BUILD.bazel
+ts_test(
+    name = "lib_test",
+    srcs = ["lib.test.ts"],
+    node_version = "26",
+)
+```
+
+`bazel test --//ts/toolchain:node_version=26 //...` runs every program on
+Node 26, the way a flag does.
 
 ### Runtime input lifetime
 
