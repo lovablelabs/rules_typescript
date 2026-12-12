@@ -478,6 +478,49 @@ func TestListingCache_ExportsEditedInASymlinkedWorkspacePackageRelistsItsImporte
 	}
 }
 
+// Every package.json field tsgo's resolver reads must move the scope facts,
+// and a field it never reads must not.
+func TestListingCache_ScopeFactsMoveWithEveryResolverField(t *testing.T) {
+	const before = `{"name":"ui","type":"module","main":"a.js","types":"a.d.ts","typings":"a.d.ts",` +
+		`"typesVersions":{"*":{"a":["a.d.ts"]}},"exports":{"./a":"./a.ts"},"imports":{"#a":"./a.ts"},` +
+		`"version":"1.0.0","scripts":{"b":"tsc"},"dependencies":{"x":"1"}}`
+	read := func(content string) scopeFacts {
+		file := filepath.Join(t.TempDir(), "package.json")
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		facts, ok := readScopeFacts(file)
+		if !ok {
+			t.Fatalf("no facts for %s", content)
+		}
+		return facts
+	}
+	base := read(before)
+	for field, edit := range map[string][2]string{
+		"name":          {`"name":"ui"`, `"name":"ui2"`},
+		"type":          {`"type":"module"`, `"type":"commonjs"`},
+		"main":          {`"main":"a.js"`, `"main":"b.js"`},
+		"types":         {`"types":"a.d.ts"`, `"types":"b.d.ts"`},
+		"typings":       {`"typings":"a.d.ts"`, `"typings":"b.d.ts"`},
+		"typesVersions": {`"a":["a.d.ts"]`, `"a":["b.d.ts"]`},
+		"exports":       {`"./a":"./a.ts"`, `"./a":"./b.ts"`},
+		"imports":       {`"#a":"./a.ts"`, `"#a":"./b.ts"`},
+	} {
+		if read(strings.Replace(before, edit[0], edit[1], 1)) == base {
+			t.Errorf("an edit of %s keeps the scope facts", field)
+		}
+	}
+	for field, edit := range map[string][2]string{
+		"version":      {`"version":"1.0.0"`, `"version":"2.0.0"`},
+		"scripts":      {`"b":"tsc"`, `"b":"tsgo"`},
+		"dependencies": {`"x":"1"`, `"x":"2"`},
+	} {
+		if read(strings.Replace(before, edit[0], edit[1], 1)) != base {
+			t.Errorf("an edit of %s moves the scope facts", field)
+		}
+	}
+}
+
 // A package.json rewritten after the run took its stat line vouches for no
 // listing: tsgo may have read the older bytes.
 func TestListingCache_ScopeFactsReadPastTheRunsStatLineAreNotRecorded(t *testing.T) {
