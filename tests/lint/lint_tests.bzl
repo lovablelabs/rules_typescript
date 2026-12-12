@@ -65,6 +65,8 @@ def _lints_impl(ctx):
     inputs = [f.short_path for f in action.inputs.to_list()]
     for path in want:
         asserts.true(env, path in inputs, path + " is an input")
+        asserts.true(env, "-copy=" + path in argv, path + " is copied into the program root")
+    asserts.true(env, "-verify-copies" in argv, "lint rejects tools that mutate copied inputs")
     asserts.true(env, runnable_action_label(env).name + ".tsconfig.json" in [f.basename for f in action.inputs.to_list()])
     configs = [f.path for f in action.inputs.to_list() if f.basename == runnable_action_label(env).name + ".tsconfig.json"]
     asserts.true(env, "-discover-tsconfig=" + configs[0] in argv, "automatic discovery uses the generated compiler program")

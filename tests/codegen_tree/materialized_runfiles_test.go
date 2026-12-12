@@ -1,6 +1,7 @@
 package codegen_tree_test
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -29,11 +30,27 @@ func TestTreeImportRunsFromMaterializedRunfiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command(launcher.Abs())
+	report := filepath.Join(t.TempDir(), "report.json")
+	cmd := exec.Command(launcher.Abs(), "--reporter=json", "--outputFile="+report)
 	cmd.Env = append(withoutRunfilesEnv(os.Environ()),
 		"RUNFILES_DIR="+runfiles, "TEST_SRCDIR="+runfiles, "TEST_TMPDIR="+t.TempDir())
-	if out, err := cmd.CombinedOutput(); err != nil {
+	out, err := cmd.CombinedOutput()
+	if err != nil {
 		t.Fatalf("tree_import_test failed from materialized runfiles: %v\n%s", err, out)
+	}
+	// A run that skips its one case passes too.
+	data, err := os.ReadFile(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var summary struct {
+		NumPassedTests int `json:"numPassedTests"`
+	}
+	if err := json.Unmarshal(data, &summary); err != nil {
+		t.Fatal(err)
+	}
+	if summary.NumPassedTests != 1 {
+		t.Fatalf("tree_import_test passed %d cases from materialized runfiles, want 1:\n%s", summary.NumPassedTests, out)
 	}
 }
 
@@ -43,7 +60,8 @@ func withoutRunfilesEnv(env []string) []string {
 		name, _, _ := strings.Cut(kv, "=")
 		switch name {
 		case "RUNFILES_DIR", "RUNFILES_MANIFEST_FILE", "TEST_SRCDIR", "TEST_TMPDIR", "JAVA_RUNFILES",
-			"XML_OUTPUT_FILE", "TEST_SHARD_INDEX", "TEST_TOTAL_SHARDS", "TEST_SHARD_STATUS_FILE":
+			"XML_OUTPUT_FILE", "TEST_SHARD_INDEX", "TEST_TOTAL_SHARDS", "TEST_SHARD_STATUS_FILE",
+			"TESTBRIDGE_TEST_ONLY":
 			continue
 		}
 		kept = append(kept, kv)

@@ -50,5 +50,24 @@ func main() {
 			it.Fail("the build failed, but not with the no-var diagnostic that oxlint.json enables")
 		}
 		it.Pass("the failure names the no-var rule")
+
+		for _, tc := range []struct {
+			log    string
+			target string
+		}{
+			{"cycle_rel.log", "//:cycle_rel"},
+			{"cycle_paths.log", "//:cycle_paths"},
+		} {
+			res, err := it.BazelLog(tc.log, "build", tc.target)
+			if err == nil {
+				res.Dump()
+				it.Fail("%s built; import/no-cycle must fail on cyclic sources", tc.target)
+			}
+			if !strings.Contains(strings.ToLower(res.Text), "no-cycle") {
+				res.Dump()
+				it.Fail("%s failed, but not with the import/no-cycle diagnostic", tc.target)
+			}
+			it.Pass("%s failed with import/no-cycle", tc.target)
+		}
 	})
 }

@@ -147,6 +147,8 @@ def lint_action(ctx, lint, srcs, tsconfig, inputs, chain, dep_dts, npm_files, im
         inherited.keys(),
     )
     args.add_all(depset(config_files, transitive = [lint.data]), map_each = source_path, format_each = "-copy=%s", expand_directories = False)
+    args.add_all(srcs, format_each = "-copy=%s")
+    args.add("-verify-copies")
     if views:
         args.add_all(lint.links, format_each = "-runtime_link=%s")
     if tsconfig:
