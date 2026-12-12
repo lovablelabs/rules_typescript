@@ -48,3 +48,22 @@ sh_test(
         "//ts/private/rules:ts_test.bzl",
     ],
 )
+
+sh_test(
+    name = "ts_binary_attrs_test",
+    size = "small",
+    srcs = ["ts_binary_attrs_test.sh"],
+    data = ["//ts/private:ts_binary.bzl"],
+)
+
+# The toolchain contract as an exact list, and the flag a program's runtime
+# version is.
+sh_test(
+    name = "toolchain_surface_test",
+    size = "small",
+    srcs = ["toolchain_surface_test.sh"],
+    data = [
+        "//ts/toolchain:BUILD.bazel",
+        "//ts/toolchain:defs.bzl",
+    ],
+)

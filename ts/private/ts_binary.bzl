@@ -38,7 +38,7 @@ load(
     "runtime_mappings",
     "ts_info",
 )
-load("//ts/private:runtime.bzl", "JS_RUNTIME_TOOLCHAIN_TYPE", "get_js_runtime")
+load("//ts/private:runtime.bzl", "PROGRAM_RUNTIME_ATTRS", "program_js_runtime")
 load("//ts/private:runtime_tools.bzl", "program_runtime_tools")
 load("//ts/private:toolchain.bzl", "TOOLS_TOOLCHAIN_TYPE")
 
@@ -153,7 +153,7 @@ def _ts_binary_impl(ctx):
 
     runtime_binary = None
     runtime_args = []
-    js_runtime = get_js_runtime(ctx)
+    js_runtime = program_js_runtime(ctx)
     if js_runtime:
         runtime_binary = js_runtime.runtime_binary
         runtime_args = js_runtime.args_prefix
@@ -345,6 +345,13 @@ _BINARY_ATTRS = {
               "trees are runfiles, and the directory is on NODE_PATH.",
         providers = [NodeModulesInfo],
     ),
+    "node_version": attr.string(
+        doc = "The Node version the binary runs on: the value of " +
+              "//ts/toolchain:node_version a js_runtime_toolchains call " +
+              "matches. Empty runs on the workspace's default runtime. Only " +
+              "the program's edge to its runtime changes configuration; the " +
+              "binary and its deps build as without it.",
+    ),
 }
 
 _ts_binary_program = rule(
@@ -353,9 +360,8 @@ _ts_binary_program = rule(
     fragments = ["platform"],
     toolchains = LAUNCHER_TOOLCHAINS + [
         TOOLS_TOOLCHAIN_TYPE,
-        config_common.toolchain_type(JS_RUNTIME_TOOLCHAIN_TYPE, mandatory = False),
     ],
-    attrs = _BINARY_ATTRS | NATIVE_PROGRAM_ATTRS,
+    attrs = _BINARY_ATTRS | NATIVE_PROGRAM_ATTRS | PROGRAM_RUNTIME_ATTRS,
 )
 
 ts_binary = rule(

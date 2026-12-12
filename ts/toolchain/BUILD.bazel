@@ -2,8 +2,14 @@
 the launcher, and the JS runtime in both its roles."""
 
 load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
 load("//platforms:platforms.bzl", "constraints")
-load("//ts/private:runtime.bzl", "declare_node_runtime_toolchains", "declare_node_tool_toolchains")
+load(
+    "//ts/private:runtime.bzl",
+    "declare_node_runtime_toolchains",
+    "declare_node_tool_toolchains",
+    "resolved_js_runtime",
+)
 load(
     "//ts/private:toolchain.bzl",
     "TSGO_PLATFORMS",
@@ -21,6 +27,13 @@ load(
 )
 
 package(default_visibility = ["//visibility:public"])
+
+# //tests/api_surface:toolchain_surface_test reads the exports and the
+# node_version flag out of them.
+exports_files([
+    "BUILD.bazel",
+    "defs.bzl",
+])
 
 bzl_library(
     name = "defs",
@@ -57,6 +70,30 @@ toolchain_type(name = "js_tool_type")
 
 # Executables a launched program spawns (target platform); no instance here.
 toolchain_type(name = "runtime_tools_type")
+
+# ─── Runtime version ───────────────────────────────────────────────────────────
+
+# The Node version a program's js_runtime_type toolchain should be, set on a
+# program's edge to :resolved_js_runtime by the `node_version` attribute of
+# ts_test and ts_binary. Empty is the
+# workspace's default runtime; js_runtime_toolchains declares the versioned
+# toolchains that match another value.
+string_flag(
+    name = "node_version",
+    build_setting_default = "",
+)
+
+# The default runtime toolchains' target setting: they match only an empty
+# node_version, so they never shadow a versioned one.
+config_setting(
+    name = "default_node_version",
+    flag_values = {":node_version": ""},
+)
+
+# What js_runtime_type resolves to in the configuration that reaches it. A
+# ts_test or ts_binary program reaches it over an edge that sets node_version
+# from the program's attribute.
+resolved_js_runtime(name = "resolved_js_runtime")
 
 # ─── Toolchain instances ───────────────────────────────────────────────────────
 #
