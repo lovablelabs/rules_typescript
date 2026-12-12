@@ -39,7 +39,7 @@ func refuse(reason string) *program {
 	return nil
 }
 
-const patchStateVersion = 8
+const patchStateVersion = 9
 
 type cachedSource struct {
 	Specs []string

@@ -8,10 +8,9 @@
   one back to tsgo. Listing entries now record each such file's `name`, `type`
   and a digest of its `exports`, `imports`, `main`, `types`, `typings` and
   `typesVersions`, and the patch keeps a bare specifier's resolution when all
-  of them still match. Any change to an entry field resolves again, because
-  another program may import the package through a `node_modules` symlink,
-  a read its listing does not record. Facts read from a `package.json`
-  rewritten during the run are not recorded. `#` and `paths`-mapped
-  specifiers, and a `package.json` that does not scope the importer, resolve
-  again as before. The patch state version moves to 8 and the listing cache
-  format to 5: the first run after the upgrade lists every program once more.
+  of them still match. Any change to those fields resolves again. Facts read
+  from a `package.json` rewritten after the run took its stat line are not
+  recorded. `#` and `paths`-mapped specifiers, and a `package.json` that does
+  not scope the importer, resolve again as before. The patch state version
+  moves to 9 and the listing cache format to 5: the first run after the
+  upgrade lists every program once more.

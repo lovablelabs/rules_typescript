@@ -19,8 +19,7 @@ import (
 // scopeFacts is what tsgo can take from a package.json that scopes an
 // importing file: its name and type, and the fields that pick a file for an
 // import of the package. Entries digests those fields, "" when the package has
-// none. A package reached through a node_modules symlink is resolved by the
-// same fields, and its listing records no read of them.
+// none.
 type scopeFacts struct {
 	Name, Type, Entries string
 }
@@ -62,7 +61,7 @@ func scopeFactsOf(file string) (scopeFacts, bool) {
 	}
 	var r scopeRead
 	r.facts, r.ok = readScopeFacts(file)
-	// Facts read from bytes newer than the run's stat line would vouch for a listing tsgo made from older ones.
+	// Facts read from bytes newer than the run's stat line describe a file the run's stat line does not.
 	r.ok = r.ok && incremental.EntryLine(file) == listingStats.Line(file)
 	readScopeMemo.Store(key, r)
 	return r.facts, r.ok
