@@ -16,11 +16,15 @@ package(default_visibility = ["//visibility:public"])
 
 # Who emits the .d.ts a dependent reads: tsgo from the full program, on the
 # dependent's path (TsgoDeclare), or oxc syntactically (exports annotated).
+# `sources` emits none and publishes the sources instead, so a dependent
+# compiles them and no emit waits on another: the shape to hold a repository in
+# while it annotates its exports and moves to oxc target by target.
 string_flag(
     name = "declarations",
     build_setting_default = "tsgo",
     scope = "target",
     values = [
+        "sources",
         "tsgo",
         "oxc",
     ],

@@ -566,6 +566,19 @@ def compile_program(
     compile_srcs, js_srcs, passthrough_dts, data_srcs = _classify_srcs(ctx)
     oxc = get_oxc_toolchain(ctx) if emit and compile_srcs else None
 
+    # Who writes this program's declarations: the flag, unless the target names
+    # a writer of its own.
+    declaration_writer = ctx.attr.declaration_writer
+    if declaration_writer == "auto":
+        declaration_writer = ctx.attr._declarations[BuildSettingInfo].value
+
+    # `sources` publishes the program's sources in place of its declarations, as
+    # the ruleset did before every program declared. A dependent compiles them,
+    # which costs its own check what it saves this program: no .d.ts to write,
+    # and so nothing for a dependent's emit to wait on.
+    if declaration_writer == "sources":
+        declarations = False
+
     dep_npm_package_sets = []
     dep_npm_file_sets = []
     dep_npm_view_sets = []
@@ -815,17 +828,15 @@ def compile_program(
             declared_module = config_info.module
     tsx_extension = ".jsx" if declared_jsx == "preserve" else ".js"
 
-    declarations_flag = ctx.attr._declarations[BuildSettingInfo].value
-
     # oxc writes the declarations inside the JavaScript emit, which a program
     # without `emit` never runs, so tsgo's declarations-only action writes those.
-    oxc_emits_dts = declarations and declarations_flag == "oxc" and emit
+    oxc_emits_dts = declarations and declaration_writer == "oxc" and emit
     tsgo_emits_dts = declarations and not oxc_emits_dts
     source_map = ctx.attr._source_map[BuildSettingInfo].value
     declaration_map = ctx.attr._declaration_map[BuildSettingInfo].value
     checkers = ctx.attr._checkers[BuildSettingInfo].value
 
-    if declaration_map and declarations_flag == "oxc":
+    if declaration_map and declaration_writer == "oxc":
         fail(
             "ts_compile: --//ts:declaration_map needs the tsgo declaration " +
             "emit, and --//ts:declarations=oxc takes it away.\noxc writes " +
@@ -1617,6 +1628,22 @@ TS_COMPILE_ATTRS = {
     "emit": attr.bool(
         default = False,
         doc = "Opt in to JavaScript emission for consumers that require built files. By default, publish the declarations alone, under <name>.types/.",
+    ),
+    "declaration_writer": attr.string(
+        default = "auto",
+        values = ["auto", "sources", "tsgo", "oxc"],
+        doc = """Who writes this program's declarations, overriding `--//ts:declarations`.
+
+`auto`, the default, follows the flag. `sources` publishes the program's
+sources in place of its declarations, the shape the ruleset had before every
+program declared: a dependent compiles them, and no declaration emit waits on
+another. `tsgo` and `oxc` pin the writer whatever the flag says -- `tsgo` for
+sources whose exported types a declaration cannot name without inferring them,
+a generator's output that carries no annotations and that the generator cannot
+be made to annotate.
+
+Either way the program's dependents read what it publishes; only the writer
+changes.""",
     ),
     "srcs": attr.label_list(
         doc = """The package's files.
