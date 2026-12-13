@@ -39,7 +39,7 @@ func refuse(reason string) *program {
 	return nil
 }
 
-const patchStateVersion = 9
+const patchStateVersion = 10
 
 type cachedSource struct {
 	Specs []string
@@ -171,13 +171,11 @@ func recordPatchState(entry *cachedListing, repoRoot string, project *tsconfig.R
 			entry.Sources[file] = scans[i].src
 		}
 	}
-	var found []string
-	for _, c := range entry.Candidates {
-		if c.Metadata {
-			found = append(found, c.Path)
-		}
+	cands := make([]resolutionCandidate, len(entry.Candidates))
+	for i, c := range entry.Candidates {
+		cands[i] = c.resolutionCandidate()
 	}
-	entry.Scopes = readScopes(repoRoot, found)
+	entry.Scopes = readScopes(repoRoot, cands)
 	entry.Config = newPatchConfig(project, projectDir)
 	if entry.Config.Refused != "" {
 		return
@@ -1678,13 +1676,7 @@ func (t *patcher) commit(dirsChanged bool, unmatched []string) {
 		entry.Unmatched = unmatched
 	}
 	entry.FilesList = t.filesList
-	var found []string
-	for _, c := range p.candidates {
-		if c.metadata {
-			found = append(found, c.path)
-		}
-	}
-	entry.Scopes = readScopes(t.root, found)
+	entry.Scopes = readScopes(t.root, p.candidates)
 	entry.StaleDiagnostics = entry.StaleDiagnostics || t.jsonEdited
 	entry.Fingerprint = listingFingerprint(entry.Reads, entry.Dirs)
 }
