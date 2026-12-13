@@ -282,6 +282,12 @@ func TestListingCache_PatchedListingEqualsAFreshListing(t *testing.T) {
 		{name: "exports added to the importers' package.json that no import of its own names", edit: map[string]string{
 			"app/package.json": `{"name":"app","exports":{"./a":"./src/a.ts"}}`,
 		}},
+		{name: "an export added beside the one an import of the package's own name asks for", start: map[string]string{
+			"app/package.json": `{"name":"app","exports":{"./b":"./src/b.ts"}}`,
+			"app/src/a.ts":     "import { b } from 'app/b';\nexport const a = b;\n",
+		}, edit: map[string]string{
+			"app/package.json": `{"name":"app","exports":{"./b":"./src/b.ts","./c":"./src/c.ts"}}`,
+		}},
 		{name: "an export no import names added to a workspace package linked into node_modules", start: linkedUI, linked: true, edit: map[string]string{
 			"ui/package.json": `{"name":"ui","version":"1.0.0","exports":{"./b":"./src/b.ts","./c":"./src/c.ts"}}`,
 		}},

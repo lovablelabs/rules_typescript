@@ -16,8 +16,9 @@
   resolution when the name and type match, and for an import of the
   package's own name, the digest too. For a package an import reaches through
   `node_modules`, it keeps the resolution when every one of those fields
-  matches, with `exports` narrowed to the subpath the import asks for: the
-  subpath's own key, or every pattern and folder key when it has none.
+  matches. In both digests, `exports` is narrowed to the subpath the import
+  asks for: the subpath's own key, or every pattern and folder key when it
+  has none. Adding or renaming another export patches.
   Facts read from a `package.json` rewritten after the run took its stat line
   are not recorded. `#` and `paths`-mapped specifiers and directory imports
   resolve again as before. The patch state version moves to 10 and the

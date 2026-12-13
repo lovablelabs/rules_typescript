@@ -35,7 +35,8 @@ func readScopes(repoRoot string, cands []resolutionCandidate) map[string]scopeFa
 	want := map[string]read{}
 	for _, c := range cands {
 		if c.metadata {
-			want[scopeKey(c)] = read{c.path, dependencySubpath(c)}
+			_, sub := importedPackage(c.specifier)
+			want[scopeKey(c)] = read{c.path, sub}
 		}
 	}
 	keys := slices.Collect(maps.Keys(want))
@@ -54,30 +55,29 @@ func readScopes(repoRoot string, cands []resolutionCandidate) map[string]scopeFa
 }
 
 // scopeKey is where a listing's Scopes holds the facts of the package.json c
-// found: by its path, and for a dependency's, also by the subpath c asks for.
+// found: by its path, and for a bare specifier, also by the subpath it asks for.
 func scopeKey(c resolutionCandidate) string {
-	if sub := dependencySubpath(c); sub != "" {
+	if _, sub := importedPackage(c.specifier); sub != "" {
 		return c.path + "\x00" + sub
 	}
 	return c.path
 }
 
-// dependencySubpath is the exports subpath a bare specifier asks of a
-// package.json that does not scope its importer, such as a workspace
-// package's reached through node_modules; "" for any other candidate.
-func dependencySubpath(c resolutionCandidate) string {
-	if relativeSpecifier(c.specifier) || scopesImporter(c) {
-		return ""
+// importedPackage splits a bare specifier into the package it names and the
+// exports subpath it asks for; both are "" for a relative specifier.
+func importedPackage(specifier string) (name, subpath string) {
+	if relativeSpecifier(specifier) || strings.HasPrefix(specifier, "#") {
+		return "", ""
 	}
-	segments := strings.Split(c.specifier, "/")
-	name := 1
-	if strings.HasPrefix(c.specifier, "@") {
-		name = 2
+	segments := strings.Split(specifier, "/")
+	n := 1
+	if strings.HasPrefix(specifier, "@") {
+		n = 2
 	}
-	if len(segments) <= name {
-		return "."
+	if len(segments) <= n {
+		return specifier, "."
 	}
-	return "./" + strings.Join(segments[name:], "/")
+	return strings.Join(segments[:n], "/"), "./" + strings.Join(segments[n:], "/")
 }
 
 func scopesImporter(c resolutionCandidate) bool {
@@ -100,23 +100,54 @@ func scopeFactsOf(file, subpath string) (scopeFacts, bool) {
 		return r.(scopeRead).facts, r.(scopeRead).ok
 	}
 	var r scopeRead
-	r.facts, r.ok = readScopeFacts(file, subpath)
+	pkg, _ := parsedPackage(file)
+	r.facts, r.ok = scopeFactsFrom(pkg, subpath)
 	// Facts read from bytes newer than the run's stat line describe a file the run's stat line does not.
 	r.ok = r.ok && incremental.EntryLine(file) == listingStats.Line(file)
 	readScopeMemo.Store(key, r)
 	return r.facts, r.ok
 }
 
-// readScopeFacts reads a package.json's facts. With a subpath, Entries takes
-// of exports only what tsgo matches that subpath against.
-func readScopeFacts(file, subpath string) (scopeFacts, bool) {
+// parsedMemo holds each package.json's top-level fields by its stat line: a
+// package's sources ask one file for many subpaths.
+var parsedMemo sync.Map
+
+// parsedPackage is a package.json's top-level fields; false when it is unreadable or not an object.
+func parsedPackage(file string) (map[string]json.RawMessage, bool) {
+	key := file + "\x00" + listingStats.Line(file)
+	if pkg, ok := parsedMemo.Load(key); ok {
+		return pkg.(map[string]json.RawMessage), pkg.(map[string]json.RawMessage) != nil
+	}
+	pkg, ok := parsePackage(file)
+	parsedMemo.Store(key, pkg)
+	return pkg, ok
+}
+
+func parsePackage(file string) (map[string]json.RawMessage, bool) {
 	data, err := os.ReadFile(file)
 	if err != nil {
-		return scopeFacts{}, false
+		return nil, false
 	}
 	// A map, not a struct: struct fields match keys case-insensitively, and tsgo reads only the exact keys.
 	var pkg map[string]json.RawMessage
-	if json.Unmarshal(data, &pkg) != nil {
+	if json.Unmarshal(data, &pkg) != nil || pkg == nil {
+		return nil, false
+	}
+	return pkg, true
+}
+
+// readScopeFacts reads a package.json's facts. With a subpath, Entries takes
+// of exports only what tsgo matches that subpath against.
+func readScopeFacts(file, subpath string) (scopeFacts, bool) {
+	pkg, ok := parsePackage(file)
+	if !ok {
+		return scopeFacts{}, false
+	}
+	return scopeFactsFrom(pkg, subpath)
+}
+
+func scopeFactsFrom(pkg map[string]json.RawMessage, subpath string) (scopeFacts, bool) {
+	if pkg == nil {
 		return scopeFacts{}, false
 	}
 	facts := scopeFacts{Name: string(pkg["name"]), Type: string(pkg["type"])}
@@ -167,13 +198,15 @@ func exportsFor(w *bytes.Buffer, exports json.RawMessage, subpath string) bool {
 }
 
 // scopeKept reports whether a package.json c found, rewritten since the
-// listing, still resolves c's specifier as it did. One that scopes the
-// importer gives tsgo the importer's module format, and for an import of its
-// own name, a self-reference: its name and type must match, and for that
-// import, its entry fields too. One reached through node_modules gives tsgo
-// the package an import names: every entry field, but of exports only the
-// subpath the import asks for, must match. A # or paths-mapped specifier, or a
-// directory import's package.json, is resolved again.
+// listing, still resolves c's specifier as it did.
+//
+// One that scopes the importer gives tsgo the importer's module format, and
+// for an import of its own name, a self-reference: its name and type must
+// match, and for that import, its entry fields too. One reached through
+// node_modules gives tsgo the package an import names: every entry field must
+// match. Either way, of exports only the part the import's subpath matches
+// counts. A # or paths-mapped specifier, or a directory import's
+// package.json, is resolved again.
 func (t *patcher) scopeKept(c resolutionCandidate) bool {
 	if c.kind == explainfiles.TypeReference {
 		return false
@@ -193,8 +226,9 @@ func (t *patcher) scopeKept(c resolutionCandidate) bool {
 	if relativeSpecifier(c.specifier) && !scoped {
 		return false
 	}
+	pkg, sub := importedPackage(c.specifier)
 	old, known := t.entry.Scopes[scopeKey(c)]
-	now, ok := scopeFactsOf(t.abs(c.path), dependencySubpath(c))
+	now, ok := scopeFactsOf(t.abs(c.path), sub)
 	if !known || !ok {
 		return false
 	}
@@ -204,14 +238,18 @@ func (t *patcher) scopeKept(c resolutionCandidate) bool {
 	if old.Name != now.Name || old.Type != now.Type {
 		return false
 	}
-	if old.Entries == now.Entries || relativeSpecifier(c.specifier) {
+	if relativeSpecifier(c.specifier) {
 		return true
 	}
 	var name string
 	if json.Unmarshal([]byte(now.Name), &name) != nil {
 		return false
 	}
-	return !selfReference(c.specifier, name)
+	if !selfReference(c.specifier, name) {
+		return true
+	}
+	// Under another name, such as "", a self-reference asks exports for a subpath the key does not hold.
+	return name == pkg && old.Entries == now.Entries
 }
 
 // selfReference reports whether tsgo resolves a bare specifier through the
