@@ -23,6 +23,7 @@ type emitConfig struct {
 	overlays, manifests, runtimeScopes stringList
 	sourceMap, declarations, esModules bool
 	declarationsOnly, declarationMap   bool
+	isolatedDeclarations               bool
 	checkers                           int
 	srcs                               []string
 }
@@ -61,6 +62,8 @@ func runEmit(args []string) error {
 	flags.BoolVar(&e.declarations, "declarations", false,
 		"emit a .d.ts beside every .js, with isolated declarations")
 	flags.BoolVar(&e.declarationsOnly, "declarations_only", false, "emit checked declarations from the complete program")
+	flags.BoolVar(&e.isolatedDeclarations, "isolated_declarations", false,
+		"write the declarations with oxc, from each source alone")
 	flags.BoolVar(&e.declarationMap, "declaration_map", false, "emit declaration maps")
 	flags.IntVar(&e.checkers, "checkers", 0, "declaration checker threads")
 	flags.BoolVar(&e.esModules, "es_modules", false,
@@ -76,7 +79,11 @@ func runEmit(args []string) error {
 	if err != nil {
 		return err
 	}
-	oxcEmits := !e.declarationsOnly && (e.esModules || tsconfig.OxcEmits(o.Module))
+	// oxc writes a declaration from each source alone, so it serves a
+	// declarations-only emit under isolated declarations as well as a
+	// JavaScript one; tsgo's whole program serves every other shape.
+	oxcEmits := (e.declarationsOnly && e.isolatedDeclarations) ||
+		(!e.declarationsOnly && (e.esModules || tsconfig.OxcEmits(o.Module)))
 	required := []struct{ name, value string }{
 		{"-out_dir", e.outDir},
 	}
@@ -161,7 +168,9 @@ func (e *emitConfig) oxcEmit(groups map[string][]string, o oxcOptions) error {
 		if e.sourceMap {
 			cmdline = append(cmdline, "--source-map")
 		}
-		if e.declarations {
+		if e.declarationsOnly {
+			cmdline = append(cmdline, "--declarations-only", "--isolated-declarations")
+		} else if e.declarations {
 			cmdline = append(cmdline, "--declaration", "--isolated-declarations")
 		}
 		if err := runTool(append(cmdline, o.flags()...)); err != nil {

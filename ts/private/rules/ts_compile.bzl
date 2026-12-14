@@ -564,7 +564,6 @@ def compile_program(
     pkg = ctx.label.package
 
     compile_srcs, js_srcs, passthrough_dts, data_srcs = _classify_srcs(ctx)
-    oxc = get_oxc_toolchain(ctx) if emit and compile_srcs else None
 
     # Who writes this program's declarations: the flag, unless the target names
     # a writer of its own.
@@ -588,6 +587,26 @@ def compile_program(
         # import at an implicit any (TS7016). Only a program that emits nothing
         # publishes its sources instead.
         declarations = declarations and emit
+
+    # A JavaScript src sets allowJs, which isolated declarations cannot be set
+    # beside (TS5053), so oxc cannot write this program's declarations. Say so
+    # rather than fall back to tsgo: a target that names a writer gets that
+    # writer or an error, never a different one without saying.
+    if declarations and declaration_writer == "oxc" and js_srcs:
+        fail(
+            "ts_compile: {} sets declaration_writer = \"oxc\" and has JavaScript srcs:\n  {}\n".format(
+                ctx.label,
+                "\n  ".join(sorted([src.short_path for src in js_srcs])),
+            ) +
+            "A JavaScript src sets allowJs, which cannot be combined with the " +
+            "isolated declarations oxc writes from (TS5053).\nName the tsgo " +
+            "writer, or move the JavaScript out of this program.",
+        )
+
+    # oxc writes a declaration from each source alone, so it reads no
+    # dependency's declarations and waits for none.
+    oxc_declarations = declarations and declaration_writer == "oxc"
+    oxc = get_oxc_toolchain(ctx) if compile_srcs and (emit or oxc_declarations) else None
 
     dep_npm_package_sets = []
     dep_npm_file_sets = []
@@ -838,10 +857,12 @@ def compile_program(
             declared_module = config_info.module
     tsx_extension = ".jsx" if declared_jsx == "preserve" else ".js"
 
-    # oxc writes the declarations inside the JavaScript emit, which a program
-    # without `emit` never runs, so tsgo's declarations-only action writes those.
-    oxc_emits_dts = declarations and declaration_writer == "oxc" and emit
-    tsgo_emits_dts = declarations and not oxc_emits_dts
+    # oxc writes the declarations inside the JavaScript emit where a program
+    # emits, and in a declarations-only emit of its own where it does not: a
+    # program asks for its declarations without asking for its JavaScript.
+    oxc_emits_dts = oxc_declarations and emit
+    oxc_declares = oxc_declarations and not emit
+    tsgo_emits_dts = declarations and not oxc_emits_dts and not oxc_declares
     source_map = ctx.attr._source_map[BuildSettingInfo].value
     declaration_map = ctx.attr._declaration_map[BuildSettingInfo].value
     checkers = ctx.attr._checkers[BuildSettingInfo].value
@@ -849,13 +870,15 @@ def compile_program(
     # A program that declares reads its dependencies' declarations. A dep that
     # publishes sources instead has none, and its .ts then enters this program:
     # a declarations-only emit puts it outside its rootDir, which tsgo reports
-    # as TS6059 against the dep's file, and an oxc emit checks it under
-    # isolatedDeclarations, which reports the dep's own unannotated exports.
+    # as TS6059 against the dep's file. An oxc writer puts isolatedDeclarations
+    # in the written tsconfig, so this program's own check reports the dep's
+    # unannotated exports whether oxc declares inside the emit or beside it.
     # Either way the message names the dep's file rather than this target, so
     # name the dep here: a closure converts from the bottom up, deps before
     # dependents. A tsgo emit takes a dep's sources in its stride, as it did
-    # before every program declared.
-    if declarations and (not emit or oxc_emits_dts):
+    # before every program declared, so only a tsgo program that emits nothing
+    # needs the guard.
+    if declarations and (not emit or oxc_declarations):
         source_deps = [
             str(dep.label)
             for dep in ctx.attr.deps
@@ -1038,6 +1061,7 @@ def compile_program(
     # JavaScript srcs whose declarations are all checked in leave tsgo nothing
     # to write: a program to check, not one to emit from.
     tsgo_emits_dts = tsgo_emits_dts and bool(dts_outputs)
+    oxc_declares = oxc_declares and bool(dts_outputs)
 
     runtime_sources = []
     for source in compile_srcs if not emit else []:
@@ -1325,7 +1349,7 @@ def compile_program(
                 for info in direct_npm_infos
                 if info.package_name.startswith("@types/")
             ]),
-            isolated_declarations = oxc_emits_dts,
+            isolated_declarations = oxc_emits_dts or oxc_declares,
             lib_check = ctx.attr._lib_check[BuildSettingInfo].value,
             emit = emit,
             declaration_paths = (dependency_declarations, _declaration_path_arg),
@@ -1464,7 +1488,7 @@ def compile_program(
             check = ctx.attr._check[CheckConfigInfo],
             runtime_scopes = [] if emit and compile_srcs else scope_checks,
         ))
-        if tsgo_emits_dts:
+        if tsgo_emits_dts or oxc_declares:
             emit_action(
                 ctx,
                 oxc = oxc,
@@ -1481,7 +1505,9 @@ def compile_program(
                 manifests = dep_manifests,
                 program_inputs = program_inputs,
                 generated_srcs = generated_srcs,
-                dep_dts = dep_dts_depset,
+                # oxc reads the file in front of it and nothing else, so a
+                # declarations-only emit it writes takes no dependency.
+                dep_dts = depset() if oxc_declares else dep_dts_depset,
                 npm_files = type_npm_files,
                 options_file = options_file,
                 scratch = "{}/{}.declare".format(tsconfig.dirname, ctx.label.name),
@@ -1489,6 +1515,7 @@ def compile_program(
                 emit_dts = False,
                 declared_module = declared_module,
                 declarations_only = True,
+                isolated_declarations = oxc_declares,
                 declaration_map = declaration_map,
                 checkers = checkers,
             )

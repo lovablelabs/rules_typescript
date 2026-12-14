@@ -283,3 +283,61 @@ declaring_over_source_deps_fails_test = analysistest.make(
     expect_failure = True,
     config_settings = {str(Label("//ts:declarations")): "sources"},
 )
+
+def _oxc_writer_rejects_js_srcs_impl(ctx):
+    env = analysistest.begin(ctx)
+    asserts.expect_failure(env, "cannot be combined with the isolated declarations")
+    return analysistest.end(env)
+
+oxc_writer_rejects_js_srcs_test = analysistest.make(
+    _oxc_writer_rejects_js_srcs_impl,
+    expect_failure = True,
+)
+
+def _oxc_declares_without_dependencies_impl(ctx):
+    env = analysistest.begin(ctx)
+    actions = analysistest.target_actions(env)
+
+    asserts.equals(
+        env,
+        None,
+        _action(env, "TsgoDeclare", actions),
+        "the oxc writer registers no tsgo declarations-only emit",
+    )
+    declare = _action(env, "OxcDeclare", actions)
+    asserts.true(env, declare != None, "it registers an OxcDeclare instead")
+    if declare == None:
+        return analysistest.end(env)
+
+    asserts.true(
+        env,
+        "-isolated_declarations" in declare.argv,
+        "the emit runs under isolated declarations",
+    )
+
+    # The point of the writer: a declaration is written from the file in front
+    # of it, so the emit takes no dependency's declarations and waits for none.
+    asserts.equals(
+        env,
+        [],
+        [f.short_path for f in declare.inputs.to_list() if f.short_path.endswith(".d.ts")],
+        "and reads no declaration of its own dependencies'",
+    )
+    asserts.equals(
+        env,
+        [ctx.attr.declaration],
+        [_rel(f) for f in declare.outputs.to_list() if f.extension == "ts"],
+        "it writes the declaration",
+    )
+    asserts.equals(
+        env,
+        [],
+        [f.short_path for f in declare.outputs.to_list() if f.extension == "js"],
+        "and no JavaScript",
+    )
+    return analysistest.end(env)
+
+oxc_declares_without_dependencies_test = analysistest.make(
+    _oxc_declares_without_dependencies_impl,
+    attrs = {"declaration": attr.string(mandatory = True)},
+)

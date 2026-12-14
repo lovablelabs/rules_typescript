@@ -1,6 +1,7 @@
 """A leaf runs TsgoCheck alone; TsgoDeclare emits the declarations where a
 dependent's compile reads them, or on request through the output group."""
 
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@io_bazel_rules_go//go:def.bzl", "go_test")
 load("//ts:defs.bzl", "ts_compile", "ts_test")
 load(
@@ -11,6 +12,8 @@ load(
     "dependent_compiles_source_dep_test",
     "dependent_skips_source_implementations_test",
     "leaf_declares_on_demand_test",
+    "oxc_declares_without_dependencies_test",
+    "oxc_writer_rejects_js_srcs_test",
     "sources_writer_publishes_sources_test",
     "writer_overrides_the_flag_test",
 )
@@ -193,4 +196,57 @@ ts_compile(
 declaring_over_source_deps_fails_test(
     name = "declaring_over_source_deps_fails_test",
     target_under_test = ":writer_pinned_over_sources",
+)
+
+# oxc writes from isolated declarations, which allowJs rules out, so a
+# JavaScript src is named rather than quietly handed to tsgo.
+ts_compile(
+    name = "writer_oxc_with_js",
+    srcs = [
+        "writer_js_src.js",
+        "writer_pinned_leaf.ts",
+    ],
+    declaration_writer = "oxc",
+    emit = False,  # keep
+    # Fails analysis on purpose; only the test below may reach it.
+    tags = ["manual"],
+)
+
+oxc_writer_rejects_js_srcs_test(
+    name = "oxc_writer_rejects_js_srcs_test",
+    target_under_test = ":writer_oxc_with_js",
+)
+
+# A program that emits no JavaScript still has its declarations written by the
+# writer it names, and the oxc one reads nothing but its own source.
+ts_compile(
+    name = "oxc_declares_dep",
+    srcs = ["oxc_declares_dep.ts"],
+    declaration_writer = "oxc",
+    emit = False,  # keep
+)
+
+ts_compile(
+    name = "oxc_declares_lib",
+    srcs = ["oxc_declares_lib.ts"],
+    declaration_writer = "oxc",
+    emit = False,  # keep
+    deps = [":oxc_declares_dep"],
+)
+
+oxc_declares_without_dependencies_test(
+    name = "oxc_declares_without_dependencies_test",
+    declaration = "oxc_declares_lib.types/oxc_declares_lib.d.ts",
+    target_under_test = ":oxc_declares_lib",
+)
+
+build_test(
+    name = "oxc_declares_builds_test",
+    targets = [":oxc_declares_lib_declarations"],
+)
+
+filegroup(
+    name = "oxc_declares_lib_declarations",
+    srcs = [":oxc_declares_lib"],
+    output_group = "declarations",
 )

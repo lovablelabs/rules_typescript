@@ -34,6 +34,7 @@ def emit_action(
         es_modules = False,
         runtime_scopes = [],
         declarations_only = False,
+        isolated_declarations = False,
         declaration_map = False,
         checkers = 0,
         generated_srcs = [],
@@ -44,7 +45,11 @@ def emit_action(
     args.set_param_file_format("multiline")
     args.add(options_file, format = "-options=%s")
 
-    full_program = declarations_only or (not es_modules and bool(declared_module))
+    # oxc writes a declaration from the file in front of it, so a
+    # declarations-only emit under isolated declarations reads no dependency
+    # and waits for none; every other shape needs tsgo's whole program.
+    oxc_declares = declarations_only and isolated_declarations
+    full_program = not oxc_declares and (declarations_only or (not es_modules and bool(declared_module)))
     if full_program:
         args.add(tsconfig, format = "-tsconfig=%s")
         compiler_sources(args, program_inputs, chain, dep_dts, generated_srcs)
@@ -68,6 +73,8 @@ def emit_action(
         args.add("-es_modules")
     if declarations_only:
         args.add("-declarations_only")
+    if oxc_declares:
+        args.add("-isolated_declarations")
     if declaration_map:
         args.add("-declaration_map")
     if checkers > 0:
@@ -82,7 +89,15 @@ def emit_action(
             transitive = [dep_dts, npm_files, tsgo.files],
         )
     tools = [oxc.oxc_binary] if oxc_emits else []
-    mnemonic = "TsgoDeclare" if declarations_only else "TsEmit"
+
+    # The declarations-only emit runs oxc or tsgo; name which, so a failure and
+    # a profile say what ran.
+    if oxc_declares:
+        mnemonic = "OxcDeclare"
+    elif declarations_only:
+        mnemonic = "TsgoDeclare"
+    else:
+        mnemonic = "TsEmit"
     ctx.actions.run(
         inputs = inputs,
         outputs = outputs,
