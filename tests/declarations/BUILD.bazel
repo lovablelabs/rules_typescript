@@ -7,8 +7,12 @@ load(
     ":declarations_tests.bzl",
     "check_reads_the_dep_declarations_test",
     "compiler_inputs_remain_type_only_test",
+    "declaring_over_source_deps_fails_test",
+    "dependent_compiles_source_dep_test",
     "dependent_skips_source_implementations_test",
     "leaf_declares_on_demand_test",
+    "sources_writer_publishes_sources_test",
+    "writer_overrides_the_flag_test",
 )
 
 package(default_visibility = ["//:__pkg__"])
@@ -129,4 +133,64 @@ dependent_skips_source_implementations_test(
     scope = "compiler_scope.json",
     target_under_test = ":source_app",
     implementation = "source_lib.ts",
+)
+
+# `declaration_writer = "sources"`: the pre-#433 shape, where a program that
+# emits no JavaScript publishes its sources and a dependent compiles them.
+ts_compile(
+    name = "writer_sources_lib",
+    srcs = ["writer_sources_lib.ts"],
+    declaration_writer = "sources",
+    emit = False,  # keep
+)
+
+# The dependent is on `sources` too, the shape a repository holds while it
+# annotates: nothing declares, so nothing reads a declaration.
+ts_compile(
+    name = "writer_sources_app",
+    srcs = ["writer_sources_app.ts"],
+    declaration_writer = "sources",
+    emit = False,  # keep
+    deps = [":writer_sources_lib"],
+)
+
+sources_writer_publishes_sources_test(
+    name = "sources_writer_publishes_sources_test",
+    target_under_test = ":writer_sources_lib",
+)
+
+dependent_compiles_source_dep_test(
+    name = "dependent_compiles_source_dep_test",
+    implementation = "writer_sources_lib.ts",
+    target_under_test = ":writer_sources_app",
+)
+
+# A leaf pinned to tsgo still declares when the flag says `sources`.
+ts_compile(
+    name = "writer_pinned_leaf",
+    srcs = ["writer_pinned_leaf.ts"],
+    declaration_writer = "tsgo",
+    emit = False,  # keep
+)
+
+writer_overrides_the_flag_test(
+    name = "writer_overrides_the_flag_test",
+    target_under_test = ":writer_pinned_leaf",
+)
+
+# A declaring program whose dep publishes sources is named at analysis rather
+# than left to a TS6059 against the dep's file.
+ts_compile(
+    name = "writer_pinned_over_sources",
+    srcs = ["writer_sources_app.ts"],
+    declaration_writer = "tsgo",
+    emit = False,  # keep
+    # Fails analysis on purpose; only the test below may reach it.
+    tags = ["manual"],
+    deps = [":writer_sources_lib"],
+)
+
+declaring_over_source_deps_fails_test(
+    name = "declaring_over_source_deps_fails_test",
+    target_under_test = ":writer_pinned_over_sources",
 )
