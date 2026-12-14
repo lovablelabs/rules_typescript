@@ -161,8 +161,8 @@ sources_writer_publishes_sources_test(
 
 dependent_compiles_source_dep_test(
     name = "dependent_compiles_source_dep_test",
-    implementation = "writer_sources_lib.ts",
     target_under_test = ":writer_sources_app",
+    implementation = "writer_sources_lib.ts",
 )
 
 # A leaf pinned to tsgo still declares when the flag says `sources`.
