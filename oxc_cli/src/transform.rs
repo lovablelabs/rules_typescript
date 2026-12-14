@@ -59,7 +59,14 @@ pub fn transform_file(input_path: &Path, opts: &CliOptions) -> miette::Result<()
     })?;
 
     // ── 4. Build TransformOptions ─────────────────────────────────────────
-    let transform_options = build_transform_options(opts)?;
+    // Only the transform reads these, and only a JavaScript emit transforms. A
+    // declarations-only emit must not be refused over a `jsx` or `target` it
+    // never looks at: oxc_isolated_declarations reads the parsed program alone.
+    let transform_options = if opts.declarations_only {
+        None
+    } else {
+        Some(build_transform_options(opts)?)
+    };
 
     // ── 5. Allocate arena, parse, analyse, transform, codegen ─────────────
     // All oxc arena-allocated values share a single allocator that is dropped
@@ -155,7 +162,9 @@ pub fn transform_file(input_path: &Path, opts: &CliOptions) -> miette::Result<()
         let transformer_ret = Transformer::new(
             &allocator,
             input_path,
-            &transform_options,
+            transform_options
+                .as_ref()
+                .expect("a JavaScript emit always builds its transform options"),
         )
         .build_with_scoping(scoping, &mut parse_ret.program);
 

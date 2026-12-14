@@ -870,13 +870,15 @@ def compile_program(
     # A program that declares reads its dependencies' declarations. A dep that
     # publishes sources instead has none, and its .ts then enters this program:
     # a declarations-only emit puts it outside its rootDir, which tsgo reports
-    # as TS6059 against the dep's file, and an oxc emit checks it under
-    # isolatedDeclarations, which reports the dep's own unannotated exports.
+    # as TS6059 against the dep's file. An oxc writer puts isolatedDeclarations
+    # in the written tsconfig, so this program's own check reports the dep's
+    # unannotated exports whether oxc declares inside the emit or beside it.
     # Either way the message names the dep's file rather than this target, so
     # name the dep here: a closure converts from the bottom up, deps before
     # dependents. A tsgo emit takes a dep's sources in its stride, as it did
-    # before every program declared.
-    if tsgo_emits_dts or oxc_emits_dts:
+    # before every program declared, so only a tsgo program that emits nothing
+    # needs the guard.
+    if declarations and (not emit or oxc_declarations):
         source_deps = [
             str(dep.label)
             for dep in ctx.attr.deps

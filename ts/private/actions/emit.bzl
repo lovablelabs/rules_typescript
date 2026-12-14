@@ -49,7 +49,7 @@ def emit_action(
     # declarations-only emit under isolated declarations reads no dependency
     # and waits for none; every other shape needs tsgo's whole program.
     oxc_declares = declarations_only and isolated_declarations
-    full_program = (declarations_only and not oxc_declares) or (not es_modules and bool(declared_module))
+    full_program = not oxc_declares and (declarations_only or (not es_modules and bool(declared_module)))
     if full_program:
         args.add(tsconfig, format = "-tsconfig=%s")
         compiler_sources(args, program_inputs, chain, dep_dts, generated_srcs)
