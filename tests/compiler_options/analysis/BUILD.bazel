@@ -566,7 +566,10 @@ independent_library_roots_test(
     target_under_test = ":mixed_generated_layout",
 )
 
-# This fixture is analyzed under the Oxc transition below.
+# This fixture is analyzed under the Oxc transition below. Its JavaScript src
+# sets allowJs, which isolated declarations rule out, so it names the tsgo
+# writer rather than taking the flag's: the layout under test is the oxc
+# JavaScript emit's, which the writer does not change.
 ts_compile(
     name = "generated_runtime_layout",
     srcs = [
@@ -574,6 +577,7 @@ ts_compile(
         "//tests/compiler_options/layout:value.js",
         "//tests/compiler_options/layout:value.json",
     ],
+    declaration_writer = "tsgo",
     emit = True,
     tags = ["manual"],
 )
