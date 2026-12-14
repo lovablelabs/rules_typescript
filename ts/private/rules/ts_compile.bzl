@@ -846,12 +846,16 @@ def compile_program(
     declaration_map = ctx.attr._declaration_map[BuildSettingInfo].value
     checkers = ctx.attr._checkers[BuildSettingInfo].value
 
-    # A declarations-only emit reads its dependencies' declarations. A dep that
-    # publishes sources instead has none, and its .ts then enters this
-    # program at a path outside its rootDir, which tsgo reports as TS6059
-    # against the dep's file rather than this target. Name the dep instead:
-    # a closure converts from the bottom up, deps before dependents.
-    if declarations and not emit:
+    # A program that declares reads its dependencies' declarations. A dep that
+    # publishes sources instead has none, and its .ts then enters this program:
+    # a declarations-only emit puts it outside its rootDir, which tsgo reports
+    # as TS6059 against the dep's file, and an oxc emit checks it under
+    # isolatedDeclarations, which reports the dep's own unannotated exports.
+    # Either way the message names the dep's file rather than this target, so
+    # name the dep here: a closure converts from the bottom up, deps before
+    # dependents. A tsgo emit takes a dep's sources in its stride, as it did
+    # before every program declared.
+    if declarations and (not emit or oxc_emits_dts):
         source_deps = [
             str(dep.label)
             for dep in ctx.attr.deps
