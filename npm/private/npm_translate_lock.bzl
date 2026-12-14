@@ -512,7 +512,8 @@ def _parse_pnpm_lock(content):
 #
 # The section a name sits under matters only to the member's consumers: a name
 # declared under devDependencies alone is the member's own build and test
-# tooling, which its store tree does not link (`dev_only`).
+# tooling, which its store tree leaves out unless it is a peer or an `@types`
+# package.
 #
 # This reader anchors on `importers:` and stops at the next indent-0 line. It
 # must stay that way: `catalogs:` is the same nesting idiom one level shallower,

@@ -161,11 +161,11 @@ def _member_store_impl(ctx):
     )
     asserts.equals(
         env,
-        ["@types/culori", "culori", "picocolors", "zod"],
+        ["@types/culori", "@types/node", "culori", "picocolors", "zod"],
         sorted(info.links.keys()),
         "the importer's dependency and optionalDependency, the devDependency " +
-        "the manifest names as a peer, and the @types twin of a linked dep; " +
-        "not ms or by-name-member, devDependencies alone",
+        "the manifest names as a peer, and its @types devDependencies; not " +
+        "ms or by-name-member, devDependencies alone",
     )
     return analysistest.end(env)
 

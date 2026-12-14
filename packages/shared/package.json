@@ -12,6 +12,7 @@
   },
   "devDependencies": {
     "@types/culori": "2.1.1",
+    "@types/node": "24.19.2",
     "by-name-member": "workspace:*",
     "ms": "2.1.3",
     "picocolors": "1.1.1"

@@ -435,9 +435,9 @@ npm_store_member = rule(
         ),
         "dev_only": attr.string_list(
             doc = "The importer's devDependencies the tree does not link: " +
-                  "declared in no other section, not peers, and not the " +
-                  "`@types` package of a linked dependency. A compile that " +
-                  "binds one through the member's importer fails here.",
+                  "declared in no other section, not peers, and not `@types` " +
+                  "packages. A compile that binds one through the member's " +
+                  "importer fails here.",
         ),
         "deps": _DEPS,
     },

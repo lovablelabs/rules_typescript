@@ -101,6 +101,9 @@ importers:
       '@types/culori':
         specifier: 2.1.1
         version: 2.1.1
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
       by-name-member:
         specifier: workspace:*
         version: link:../by-name-member

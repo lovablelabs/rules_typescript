@@ -82,7 +82,6 @@ load(
     "//platforms:platforms.bzl",
     "PLATFORMS",
 )
-load("//ts/private:providers.bzl", "types_twin")
 
 _ALL_PLATFORMS = sorted(PLATFORMS)
 
@@ -496,10 +495,10 @@ def _store_graph(pnpm_lock, graph, importers, settings):
     deps. The hoist is pnpm's over the whole graph, cycles kept.
 
     A member's edges are its importer's dependencies and optionalDependencies,
-    the devDependencies its manifest also names as peers, and the `@types`
-    package of each of those, which ts_compile binds beside a dep. Its
-    `dev_only` names the devDependencies left out, its own build and test
-    tooling; the member's own targets reach those through its importer's
+    the devDependencies its manifest also names as peers, and its `@types`
+    devDependencies: a type reference in its declarations resolves beside
+    them. Its `dev_only` names the devDependencies left out, its own build and
+    test tooling; the member's own targets reach those through its importer's
     `node_modules`.
 
     Args:
@@ -548,17 +547,11 @@ def _store_graph(pnpm_lock, graph, importers, settings):
         importer = importers["importers"].get(path, {"deps": {}, "links": {}})
         name = graph.members[path]
         peers = graph.peers.get(path, {})
-        dropped = {
+        dev_only = {
             dep_name: True
             for dep_name in importers["dev_only"].get(path, {})
-            if dep_name not in peers
+            if dep_name not in peers and not dep_name.startswith("@types/")
         }
-        twins = {
-            types_twin(dep_name): True
-            for dep_name in importer["deps"].keys() + importer["links"].keys()
-            if dep_name not in dropped and types_twin(dep_name)
-        }
-        dev_only = {dep_name: True for dep_name in dropped if dep_name not in twins}
         deps = []
         for dep_name, dep_sid in importer["deps"].items():
             if dep_sid not in live or dep_name in dev_only:
