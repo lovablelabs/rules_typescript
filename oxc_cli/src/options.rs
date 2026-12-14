@@ -55,6 +55,14 @@ pub struct CliOptions {
     #[arg(long)]
     pub declaration: bool,
 
+    /// Emit the .d.ts alone: skip the transform and write no .js.
+    ///
+    /// A program whose dependents read only its declarations needs no
+    /// JavaScript, and the declarations come from its own sources, so the
+    /// emit waits for no dependency.
+    #[arg(long)]
+    pub declarations_only: bool,
+
     /// Emit .js.map source map files alongside every .js output.
     #[arg(long)]
     pub source_map: bool,
@@ -71,6 +79,6 @@ pub struct CliOptions {
 impl CliOptions {
     /// Whether .d.ts output is requested (either explicitly or implied).
     pub fn emit_declarations(&self) -> bool {
-        self.declaration || self.isolated_declarations
+        self.declaration || self.isolated_declarations || self.declarations_only
     }
 }

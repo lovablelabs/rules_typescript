@@ -854,6 +854,21 @@ nor `typeRoots`), or the owning target's file named in `types`.
 
 ## Which Tool Emits the Declarations
 
+### Declarations without JavaScript
+
+`declaration_writer = "oxc"` writes a program's declarations whether or not it
+emits JavaScript. Where the program emits, oxc writes them inside that emit;
+where it does not, oxc writes them in a declarations-only emit of its own,
+`OxcDeclare`, whose inputs are the program's own sources and nothing else.
+
+That is the point of the writer: a tsgo declarations-only emit reads its
+dependencies' declarations, so the emits of a closure run up its depth, while
+an oxc one reads no dependency and waits for none. Both require every export
+annotated, which is what isolated declarations check.
+
+A program with a JavaScript src keeps tsgo whichever writer it names, since
+isolated declarations cannot be set beside `allowJs` (`TS5053`).
+
 ### Publishing sources instead
 
 `--//ts:declarations=sources`, or `declaration_writer = "sources"` on one

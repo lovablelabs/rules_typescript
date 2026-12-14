@@ -142,6 +142,12 @@ pub fn transform_file(input_path: &Path, opts: &CliOptions) -> miette::Result<()
             None
         };
 
+        // The transform mutates the AST to produce JavaScript; a declarations
+        // -only emit has the .d.ts already and never needs it.
+        if opts.declarations_only {
+            (String::new(), None, dts_code)
+        } else {
+
         let starts_before: Vec<u32> =
             parse_ret.program.body.iter().map(|s| s.span().start).collect();
 
@@ -196,6 +202,7 @@ pub fn transform_file(input_path: &Path, opts: &CliOptions) -> miette::Result<()
 
         let js_map = js_cg.map.map(|m| m.to_json_string());
         (js_cg.code, js_map, dts_code)
+        }
     };
 
     // ── 6. Write outputs ──────────────────────────────────────────────────
@@ -206,9 +213,11 @@ pub fn transform_file(input_path: &Path, opts: &CliOptions) -> miette::Result<()
             .map_err(|e| miette!("Failed to create output directory {}: {e}", parent.display()))?;
     }
 
-    fs::write(&output_paths.js, &js_code)
-        .into_diagnostic()
-        .map_err(|e| miette!("Failed to write {}: {e}", output_paths.js.display()))?;
+    if !opts.declarations_only {
+        fs::write(&output_paths.js, &js_code)
+            .into_diagnostic()
+            .map_err(|e| miette!("Failed to write {}: {e}", output_paths.js.display()))?;
+    }
 
     if let (Some(map_str), Some(map_path)) = (js_map, &output_paths.js_map) {
         fs::write(map_path, &map_str)
