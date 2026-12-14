@@ -309,6 +309,9 @@ func packageRules(args language.GenerateArgs, tc *tsConfig, set srcSet) language
 		if nodeModules != "" {
 			r.SetAttr("node_modules", nodeModules)
 		}
+		if tc.jsRuntime != nil && *tc.jsRuntime != "" {
+			r.SetAttr("js_runtime", *tc.jsRuntime)
+		}
 		compileLabel := ""
 		if compile {
 			compileLabel = ":" + name

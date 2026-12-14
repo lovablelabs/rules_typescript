@@ -1,0 +1,29 @@
+# gazelle:ts_js_runtime
+
+load("@rules_typescript//ts:defs.bzl", "ts_binary", "ts_compile", "ts_config", "ts_test")
+
+ts_binary(
+    name = "old",
+    entry_point = "old.mjs",
+)
+
+ts_compile(
+    name = "legacy",
+    srcs = ["old.ts"],
+    package_scopes = ["//:package.json"],
+    tsconfig = ":tsconfig",
+    visibility = ["//visibility:public"],
+)
+
+ts_test(
+    name = "legacy_test",
+    srcs = ["old.test.ts"],
+    tsconfig = ":tsconfig",
+    deps = [":legacy"],
+)
+
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+    visibility = ["//visibility:public"],
+)

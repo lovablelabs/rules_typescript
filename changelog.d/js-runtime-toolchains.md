@@ -14,3 +14,8 @@
   in their configuration: only the runtime is resolved in another. The
   shipped test runners still assume Node. docs/rules/providers.md § Named
   Runtimes has the registration.
+- **`# gazelle:ts_js_runtime <name>` sets `js_runtime` for a tree.** Gazelle
+  writes it on every `ts_test` and `ts_binary` in the directory and below; a
+  subdirectory overrides it, and an empty value resets the tree to the default
+  runtime. Gazelle owns `js_runtime` on both kinds where it runs: without a
+  directive it removes the value unless `# keep` holds it.

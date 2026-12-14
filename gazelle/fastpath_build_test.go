@@ -147,6 +147,7 @@ func TestFastPath_ABuildEditTheMergeMayKeepRunsTheFullPass(t *testing.T) {
 	}{
 		{name: "a keep comment on a generated dep", code: declineBuildKeep, do: replaceIn("web/BUILD.bazel", "\"//util\",\n", "\"//util\",  # keep\n")},
 		{name: "a directive added", code: declineBuildDirective, do: replaceIn("web/BUILD.bazel", "load(", "# gazelle:resolve typescript nowhere //nowhere\n\nload(")},
+		{name: "a ts_js_runtime directive added", code: declineBuildDirective, do: replaceIn("web/BUILD.bazel", "load(", "# gazelle:ts_js_runtime node26\n\nload(")},
 		{name: "an attribute Gazelle does not manage", code: declineBuildAttr, do: replaceIn("web/BUILD.bazel", "    tsconfig = \":tsconfig\",\n    visibility", "    testonly = True,\n    tsconfig = \":tsconfig\",\n    visibility")},
 		{name: "a managed attribute other than deps", code: declineBuildAttr, do: replaceIn("web/BUILD.bazel", "\"//visibility:public\"],\n    deps", "\"//visibility:private\"],\n    deps")},
 		{name: "a dep added by hand", code: declineBuildAttr, do: replaceIn("web/BUILD.bazel", "        \"//util\",\n", "        \"//util\",\n        \"//zone\",\n")},
@@ -170,6 +171,42 @@ func TestFastPath_ABuildEditTheMergeMayKeepRunsTheFullPass(t *testing.T) {
 			}
 			same()
 		})
+	}
+}
+
+// A ts_js_runtime directive is read by Configure, so adding, changing,
+// emptying or deleting only the directive runs the full pass, and every
+// ts_test below takes the value or loses it.
+func TestFastPath_AChangedJsRuntimeDirectiveRegeneratesTheRulesBelow(t *testing.T) {
+	requireTsgo(t)
+	root := writeTree(t, buildEditTree())
+	cache := t.TempDir()
+	primeFastPath(t, root, cache)
+	for _, step := range []struct {
+		name, want string
+		do         func(t *testing.T, root string)
+	}{
+		{name: "the directive added", want: "node26", do: replaceIn("web/BUILD.bazel", "load(", "# gazelle:ts_js_runtime node26\n\nload(")},
+		{name: "the directive changed", want: "node27", do: replaceIn("web/BUILD.bazel", "# gazelle:ts_js_runtime node26", "# gazelle:ts_js_runtime node27")},
+		{name: "the directive emptied", want: "", do: replaceIn("web/BUILD.bazel", "# gazelle:ts_js_runtime node27", "# gazelle:ts_js_runtime")},
+		{name: "the directive set again", want: "node26", do: replaceIn("web/BUILD.bazel", "# gazelle:ts_js_runtime\n", "# gazelle:ts_js_runtime node26\n")},
+		{name: "the directive deleted", want: "", do: replaceIn("web/BUILD.bazel", "# gazelle:ts_js_runtime node26\n\n", "")},
+	} {
+		step.do(t, root)
+		time.Sleep(pastRacyWindow)
+		same := requireAsCacheless(t, root, step.name)
+		out, paths := tracedGazelle(t, root, "-ts_listing_cache="+cache)
+		if !slices.Equal(paths, []string{"full pass"}) {
+			t.Errorf("%s: the run took %q, want the full pass:\n%s", step.name, paths, out)
+		}
+		same()
+		test := ruleNamed(loadRules(t, root, "web"), "ts_test", "web_test")
+		if test == nil {
+			t.Fatalf("%s: web/BUILD.bazel has no ts_test web_test", step.name)
+		}
+		if got := test.AttrString("js_runtime"); got != step.want {
+			t.Errorf("%s: web_test's js_runtime is %q, want %q", step.name, got, step.want)
+		}
 	}
 }
 

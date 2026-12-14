@@ -1,0 +1,7 @@
+load("@rules_typescript//ts:defs.bzl", "ts_binary")
+
+ts_binary(
+    name = "t",
+    entry_point = "m.mjs",
+    js_runtime = "node26",
+)

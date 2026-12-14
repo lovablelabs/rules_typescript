@@ -313,7 +313,7 @@ func TestResolveRecord_StateDigestClassifiesEveryField(t *testing.T) {
 		{reflect.TypeFor[program](), []string{"Listing", "candidates", "resolution", "config", "dir", "refused", "manifest", "key"}, []string{"bySource", "byImporter", "moduleEdges", "byDir", "sourceDirIx"}},
 		{reflect.TypeFor[resolutionFacts](), []string{"Kinds", "RelativeTargets", "RootDirs", "Substitutions", "SubstitutionTargets"}, nil},
 		{reflect.TypeFor[programInput](), []string{"config", "program", "discoveryErr", "refresh"}, nil},
-		{reflect.TypeFor[tsConfig](), []string{"protos", "protoIdentities", "protoEnabled", "foreignManifest", "updateOnly", "programs", "lock", "lockLoaded"}, nil},
+		{reflect.TypeFor[tsConfig](), []string{"protos", "protoIdentities", "protoEnabled", "foreignManifest", "updateOnly", "jsRuntime", "programs", "lock", "lockLoaded"}, nil},
 		{reflect.TypeFor[protoStore](), []string{"graphPath", "graph", "roots", "recursive", "identities", "observations", "runtimeImports"}, nil},
 		{reflect.TypeFor[protoIdentity](), []string{"Name", "OutDir", "Tsconfig", "NodeModules", "Deps", "Options", "owner"}, nil},
 		{reflect.TypeFor[protoObservation](), []string{"nativeDeps", "config", "native", "identity", "paths", "imports"}, nil},

@@ -36,7 +36,7 @@ ts_test(
     name = "named_test",
     srcs = ["named.test.ts"],
     emit = True,  # keep
-    js_runtime = "marked",
+    js_runtime = "marked",  # keep
     node_modules = "//tests/npm:node_modules",
     runner = "//ts/runners:node_test",
     deps = ["@npm//:types_node"],
@@ -54,7 +54,7 @@ ts_test(
 ts_binary(
     name = "named_binary",
     entry_point = "main.mjs",
-    js_runtime = "marked",
+    js_runtime = "marked",  # keep
     tags = ["manual"],
 )
 
@@ -77,7 +77,7 @@ default_runtime_test(
 ts_binary(
     name = "unregistered_binary",
     entry_point = "main.mjs",
-    js_runtime = "unregistered",
+    js_runtime = "unregistered",  # keep
     tags = ["manual"],
 )
 

@@ -389,7 +389,8 @@ another version, Bun or Deno, in the same build as the rest:
   `js_runtime_type` and returns its `JsRuntimeInfo`. A transition on that edge
   alone sets the flag to the program's `js_runtime`, so that one target
   resolves the named toolchain. An empty value leaves the edge in the
-  program's configuration.
+  program's configuration. [`# gazelle:ts_js_runtime`](../gazelle/directives.md#gazellets_js_runtime)
+  sets the attribute on every `ts_test` and `ts_binary` of a tree.
 
 A default and a named toolchain never match the same configuration, so the
 order of `register_toolchains` calls does not matter. A default runtime
@@ -474,6 +475,9 @@ ts_test(
     js_runtime = "node26",
 )
 ```
+
+or, for every `ts_test` and `ts_binary` under `infra/buildkite`,
+`# gazelle:ts_js_runtime node26` in `infra/buildkite/BUILD.bazel`.
 
 Bun for a `ts_binary`, from its release archive:
 

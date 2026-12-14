@@ -1,0 +1,1 @@
+gazelle: typescript: ts_binary(t) in %WORKSPACEPATH%/tools/BUILD.bazel: no ts_js_runtime directive names a runtime here, so js_runtime = "node26" is removed. Name the runtime for the tree with "# gazelle:ts_js_runtime node26" in a BUILD file above, or put "# keep" above the attribute to hold a hand-written value.

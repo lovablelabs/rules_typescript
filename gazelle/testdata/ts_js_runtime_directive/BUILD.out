@@ -1,0 +1,6 @@
+# gazelle:ts_js_runtime node26
+
+exports_files(
+    srcs = ["package.json"],
+    visibility = ["//:__subpackages__"],
+)

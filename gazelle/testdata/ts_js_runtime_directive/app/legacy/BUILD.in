@@ -1,0 +1,9 @@
+# gazelle:ts_js_runtime
+
+load("@rules_typescript//ts:defs.bzl", "ts_binary")
+
+ts_binary(
+    name = "old",
+    entry_point = "old.mjs",
+    js_runtime = "node26",
+)

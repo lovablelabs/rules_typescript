@@ -2,6 +2,7 @@ package typescript
 
 import (
 	"errors"
+	"fmt"
 	"github.com/bazelbuild/bazel-gazelle/language"
 	"io/fs"
 	"maps"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/bazelbuild/bazel-gazelle/config"
 	"github.com/bazelbuild/bazel-gazelle/label"
@@ -31,6 +33,9 @@ type tsConfig struct {
 	foreignManifest string
 	// gazelle:generation_mode update_only: a subdirectory without a BUILD file is not configured.
 	updateOnly bool
+	// gazelle:ts_js_runtime: the js_runtime every ts_test and ts_binary below
+	// gets. nil where no directive above names one, "" where one resets it.
+	jsRuntime *string
 
 	programs   *programStore
 	lock       *npmLock
@@ -339,6 +344,58 @@ func (tc *tsConfig) clone() *tsConfig {
 	return &cp
 }
 
+// configureJsRuntime reads # gazelle:ts_js_runtime, which the directory and
+// every directory below inherit; an empty value resets to the default runtime.
+func configureJsRuntime(rel string, f *rule.File, tc *tsConfig) error {
+	if f != nil {
+		for _, d := range f.Directives {
+			if d.Key != jsRuntimeDirective {
+				continue
+			}
+			name := strings.TrimSpace(d.Value)
+			if strings.ContainsFunc(name, unicode.IsSpace) {
+				return fmt.Errorf("%s: %s %q is more than one name; did you mean one runtime name, such as node26?", path.Join(rel, filepath.Base(f.Path)), jsRuntimeDirective, d.Value)
+			}
+			tc.jsRuntime = &name
+		}
+	}
+	return nil
+}
+
+// applyJsRuntime makes js_runtime on every ts_test and ts_binary of the
+// package's BUILD file the ts_js_runtime directive's value, hand-written rules
+// included: set where one names a runtime, removed where none does. # keep on
+// the rule or the attribute holds the value. A rule a generated rule merges
+// into is the merge's, which owns js_runtime there. It runs in GenerateRules,
+// before Gazelle merges and writes the file, as some Gazelle versions write
+// before AfterResolvingDeps.
+func applyJsRuntime(args language.GenerateArgs, gen []*rule.Rule) {
+	if args.File == nil {
+		return
+	}
+	name := ""
+	if v := getConfig(args.Config).jsRuntime; v != nil {
+		name = *v
+	}
+	for _, r := range args.File.Rules {
+		kind := canonicalRule(args.Config, r).Kind()
+		if kind != "ts_test" && kind != "ts_binary" {
+			continue
+		}
+		if r.ShouldKeep() || attrKept(r, "js_runtime") || slices.ContainsFunc(gen, func(g *rule.Rule) bool {
+			return g.Kind() == kind && g.Name() == r.Name()
+		}) {
+			continue
+		}
+		if name != "" {
+			r.SetAttr("js_runtime", name)
+		} else if r.Attr("js_runtime") != nil {
+			reportJsRuntimeDrop(args.File.Path, r, r.AttrString("js_runtime"))
+			r.DelAttr("js_runtime")
+		}
+	}
+}
+
 // ---- the tsconfig.json -----------------------------------------------------
 
 // tsConfigTargetName is the ts_config target Gazelle writes beside a package's
@@ -398,6 +455,9 @@ func configureTsConfig(c *config.Config, rel string, f *rule.File, dirInfo func(
 	tc.programs.recordBuild(c, rel, f)
 
 	if err := configureProto(c, rel, f, tc); err != nil {
+		fatalf("typescript: %v", err)
+	}
+	if err := configureJsRuntime(rel, f, tc); err != nil {
 		fatalf("typescript: %v", err)
 	}
 
