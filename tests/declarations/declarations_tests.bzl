@@ -192,3 +192,94 @@ dependent_skips_source_implementations_test = analysistest.make(
         "scope": attr.label(allow_single_file = True, mandatory = True),
     },
 )
+
+def _sources_writer_publishes_sources_impl(ctx):
+    env = analysistest.begin(ctx)
+    target = analysistest.target_under_test(env)
+
+    # `sources` writes no declaration, so no declarations-only emit runs.
+    asserts.equals(
+        env,
+        None,
+        _action(env, "TsgoDeclare"),
+        "a program on the `sources` writer runs no TsgoDeclare",
+    )
+
+    # The provider contract promises the group on every ts_compile; it is
+    # empty here rather than absent.
+    asserts.true(
+        env,
+        hasattr(target[OutputGroupInfo], "declarations"),
+        "the declarations output group is still provided",
+    )
+    asserts.equals(
+        env,
+        [],
+        target[OutputGroupInfo].declarations.to_list(),
+        "and holds nothing",
+    )
+    asserts.equals(
+        env,
+        [],
+        target[TsInfo].declarations.to_list(),
+        "TsInfo publishes no declaration either",
+    )
+    return analysistest.end(env)
+
+sources_writer_publishes_sources_test = analysistest.make(_sources_writer_publishes_sources_impl)
+
+def _dependent_compiles_source_dep_impl(ctx):
+    env = analysistest.begin(ctx)
+    check = _action(env, "TsgoCheck")
+    asserts.true(env, check != None, "the dependent runs TsgoCheck")
+    if check == None:
+        return analysistest.end(env)
+    inputs = check.inputs.to_list()
+
+    # With the dependency on `sources` the dependent compiles its .ts, which is
+    # the pre-#433 shape: no .d.ts exists to read in its place.
+    asserts.true(
+        env,
+        ctx.file.implementation in inputs,
+        "TsgoCheck reads the source dependency's {}".format(ctx.file.implementation.short_path),
+    )
+    stem = ctx.file.implementation.basename[:-len(".ts")]
+    asserts.equals(
+        env,
+        [],
+        [_rel(f) for f in inputs if f.basename == stem + ".d.ts"],
+        "and no declaration stands in for it",
+    )
+    return analysistest.end(env)
+
+dependent_compiles_source_dep_test = analysistest.make(
+    _dependent_compiles_source_dep_impl,
+    attrs = {"implementation": attr.label(allow_single_file = True, mandatory = True)},
+)
+
+def _writer_overrides_the_flag_impl(ctx):
+    env = analysistest.begin(ctx)
+
+    # The flag says `sources`; the target's own writer says otherwise and wins.
+    asserts.true(
+        env,
+        _action(env, "TsgoDeclare") != None,
+        "a target pinned to `tsgo` declares under --//ts:declarations=sources",
+    )
+    return analysistest.end(env)
+
+writer_overrides_the_flag_test = analysistest.make(
+    _writer_overrides_the_flag_impl,
+    config_settings = {str(Label("//ts:declarations")): "sources"},
+)
+
+def _declaring_over_source_deps_fails_impl(ctx):
+    env = analysistest.begin(ctx)
+    asserts.expect_failure(env, "publish sources rather than declarations")
+    return analysistest.end(env)
+
+declaring_over_source_deps_fails_test = analysistest.make(
+    _declaring_over_source_deps_fails_impl,
+    expect_failure = True,
+    config_settings = {str(Label("//ts:declarations")): "sources"},
+)

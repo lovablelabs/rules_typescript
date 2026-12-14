@@ -28,6 +28,7 @@ flags in `.bazelrc`. Every compiler option is the tsconfig's.
 | `package_scopes` | `label_list` | `[]` | Package.json metadata kept at its original compiler identity and placed relative to runtime modules within this compiler output namespace. A local package-root scope also supplies the npm publication manifest. These are not source roots or JSON module endpoints. |
 | `data` | `label_list` | `[]` | Standalone asset files staged at package-relative paths in both emit modes. See [Package assets](#package-assets) |
 | `emit` | `bool` | `False` | Publish the declarations, under `<name>.types/`, and retain the sources with validation. Set `True` only when a consumer needs emitted JavaScript, which puts the declarations beside it. |
+| `declaration_writer` | `string` | `"auto"` | Who writes this program's declarations, overriding `--//ts:declarations`: `"auto"` follows the flag, `"sources"` publishes the program's sources instead, `"tsgo"` and `"oxc"` pin the writer. See [Which tool emits the declarations](#which-tool-emits-the-declarations) |
 | `deps` | `label_list` | `[]` | `ts_compile`, `ts_codegen` or `ts_npm_package` targets, and a workspace member's link target `//<importer>:node_modules/<name>` |
 | `tsconfig` | `label` | `None` | The project's own `tsconfig.json`, or a [`ts_config`](#ts_config) target: where every compiler option comes from. See [Where compiler options come from](#where-compiler-options-come-from) |
 | `node_modules` | `label` | `None` | The `node_modules` target of the nearest lockfile importer at or above the package: the chain a direct npm dep resolves along. Required when the closure holds an npm package; Gazelle writes it. See [The node_modules Chain](#the-node_modules-chain) |
@@ -38,7 +39,7 @@ Emission settings otherwise use build flags, one value for every target-configur
 
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
-| `--//ts:declarations` | `string` | `"tsgo"` | Which tool emits `.d.ts`: `"tsgo"` or `"oxc"`. See [Which tool emits the declarations](#which-tool-emits-the-declarations) |
+| `--//ts:declarations` | `string` | `"tsgo"` | Which tool emits `.d.ts`: `"tsgo"` or `"oxc"`, or `"sources"` to emit none and publish the sources instead. See [Which tool emits the declarations](#which-tool-emits-the-declarations) |
 | `--//ts:source_map` | `bool` | `True` | Emit a `.js.map` next to every `.js`. See [Source and declaration maps](#source-and-declaration-maps) |
 | `--//ts:declaration_map` | `bool` | `False` | Emit a `.d.ts.map` next to every declaration. See [Source and declaration maps](#source-and-declaration-maps) |
 | `--//ts:lib_check` | `bool` | `False` | Turn `skipLibCheck` off for every target-configuration target. See [Finding a broken declaration](#finding-a-broken-declaration) |
@@ -852,6 +853,29 @@ undefined. Two things supply it: a `@types/*` dep of its own (`@types/node` for
 nor `typeRoots`), or the owning target's file named in `types`.
 
 ## Which Tool Emits the Declarations
+
+### Publishing sources instead
+
+`--//ts:declarations=sources`, or `declaration_writer = "sources"` on one
+target, writes no declaration for a program that emits no JavaScript and
+publishes that program's sources instead. A dependent compiles them, which is
+what the ruleset did before every program declared.
+
+It exists because a tsgo declarations-only emit reads its dependencies'
+declarations, so the emits of a closure run up its depth rather than at once.
+On a deep first-party graph that depth is the critical path, and `sources`
+is the state to hold a repository in while it annotates its exports for `oxc`,
+which reads no dependency and so waits for none.
+
+A program that emits JavaScript still declares under `sources`: its dependents,
+a workspace member's consumers through the npm store among them, resolve the
+emitted `.js` through the `.d.ts` beside it, and `.js` alone leaves the import
+at an implicit `any` (`TS7016`).
+
+A declaring program needs its dependencies to declare. One whose dependency
+publishes sources fails analysis naming that dependency, so a closure converts
+from the bottom up: dependencies before dependents.
+
 
 Every program is checked by `TsgoCheck`, a `--noEmit` run in the `_validation`
 output group: it runs with `bazel build`, fails it on a type error, and no

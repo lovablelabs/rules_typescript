@@ -56,7 +56,7 @@ under <name>.types/, since nothing pins them beside a .js of their own and two
 programs of one package can compile the same module path.
 
 Every compiler option is the tsconfig's; the emit knobs are the build flags
-//ts:declarations (tsgo|oxc),
+//ts:declarations (sources|tsgo|oxc),
 //ts:source_map, //ts:declaration_map and //ts:lib_check. Each action is a
 function under ts/private/actions/; compile_program declares the outputs, calls
 them in order and builds the providers, for ts_compile and for the ts_test rule
@@ -566,6 +566,29 @@ def compile_program(
     compile_srcs, js_srcs, passthrough_dts, data_srcs = _classify_srcs(ctx)
     oxc = get_oxc_toolchain(ctx) if emit and compile_srcs else None
 
+    # Who writes this program's declarations: the flag, unless the target names
+    # a writer of its own.
+    declaration_writer = ctx.attr.declaration_writer
+    if declaration_writer == "auto":
+        declaration_writer = ctx.attr._declarations[BuildSettingInfo].value
+
+    # `sources` publishes the program's sources in place of its declarations, as
+    # the ruleset did before every program declared. A dependent compiles them,
+    # which costs its own check what it saves this program: no .d.ts to write,
+    # and so nothing for a dependent's emit to wait on.
+    #
+    # A program the caller declares for keeps its `declarations` output group
+    # either way, empty here, because the provider contract promises it.
+    declares_for_dependents = declarations
+    if declaration_writer == "sources":
+        # `emit` governed declarations before #433: a program that emits
+        # JavaScript still declares, because its dependents -- a workspace
+        # member's consumers through the npm store among them -- resolve the
+        # emitted .js through a .d.ts beside it, and .js alone leaves the
+        # import at an implicit any (TS7016). Only a program that emits nothing
+        # publishes its sources instead.
+        declarations = declarations and emit
+
     dep_npm_package_sets = []
     dep_npm_file_sets = []
     dep_npm_view_sets = []
@@ -815,17 +838,41 @@ def compile_program(
             declared_module = config_info.module
     tsx_extension = ".jsx" if declared_jsx == "preserve" else ".js"
 
-    declarations_flag = ctx.attr._declarations[BuildSettingInfo].value
-
     # oxc writes the declarations inside the JavaScript emit, which a program
     # without `emit` never runs, so tsgo's declarations-only action writes those.
-    oxc_emits_dts = declarations and declarations_flag == "oxc" and emit
+    oxc_emits_dts = declarations and declaration_writer == "oxc" and emit
     tsgo_emits_dts = declarations and not oxc_emits_dts
     source_map = ctx.attr._source_map[BuildSettingInfo].value
     declaration_map = ctx.attr._declaration_map[BuildSettingInfo].value
     checkers = ctx.attr._checkers[BuildSettingInfo].value
 
-    if declaration_map and declarations_flag == "oxc":
+    # A program that declares reads its dependencies' declarations. A dep that
+    # publishes sources instead has none, and its .ts then enters this program:
+    # a declarations-only emit puts it outside its rootDir, which tsgo reports
+    # as TS6059 against the dep's file, and an oxc emit checks it under
+    # isolatedDeclarations, which reports the dep's own unannotated exports.
+    # Either way the message names the dep's file rather than this target, so
+    # name the dep here: a closure converts from the bottom up, deps before
+    # dependents. A tsgo emit takes a dep's sources in its stride, as it did
+    # before every program declared.
+    if declarations and (not emit or oxc_emits_dts):
+        source_deps = [
+            str(dep.label)
+            for dep in ctx.attr.deps
+            if TsInfo in dep and not dep[TsInfo].declarations.to_list() and dep[TsInfo].sources.to_list()
+        ]
+        if source_deps:
+            fail(
+                "ts_compile: {} declares, and these deps publish sources rather than declarations:\n  {}\n".format(
+                    ctx.label,
+                    "\n  ".join(source_deps),
+                ) +
+                "A declarations-only emit reads a dep's declarations, so every " +
+                "dep of a declaring program must declare too: move them off " +
+                "`sources` first, or put this target back on it.",
+            )
+
+    if declaration_map and declarations and declaration_writer == "oxc":
         fail(
             "ts_compile: --//ts:declaration_map needs the tsgo declaration " +
             "emit, and --//ts:declarations=oxc takes it away.\noxc writes " +
@@ -1187,7 +1234,11 @@ def compile_program(
             generated_inputs = depset([file for file in editor_inputs if not file.is_source], order = "postorder"),
             declarations = direct_dts,
             # Borrowed declarations stay at source paths, so consumers without the as-built manifest need the original scope.
-            type_inputs = depset(type_inputs + package_scopes, transitive = [direct_dts if (emit or declarations) else depset(check_srcs)], order = "postorder"),
+            # A program that declares publishes its declarations; one that does
+            # not publishes the sources a dependent compiles instead, whether or
+            # not it emits JavaScript -- emitted .js alone leaves a dependent's
+            # import at an implicit any (TS7016).
+            type_inputs = depset(type_inputs + package_scopes, transitive = [direct_dts if declarations else depset(check_srcs)], order = "postorder"),
             runtime_files = tuple(runtime_files.items()),
             declaration_files = tuple(declaration_files.items()),
             canonical_links = tuple(canonical_links),
@@ -1535,7 +1586,7 @@ def compile_program(
     )
 
     output_groups = {}
-    if declarations:
+    if declares_for_dependents:
         output_groups["declarations"] = depset(
             dts_map_outputs,
             transitive = [direct_dts],
@@ -1617,6 +1668,22 @@ TS_COMPILE_ATTRS = {
     "emit": attr.bool(
         default = False,
         doc = "Opt in to JavaScript emission for consumers that require built files. By default, publish the declarations alone, under <name>.types/.",
+    ),
+    "declaration_writer": attr.string(
+        default = "auto",
+        values = ["auto", "sources", "tsgo", "oxc"],
+        doc = """Who writes this program's declarations, overriding `--//ts:declarations`.
+
+`auto`, the default, follows the flag. `sources` publishes the program's
+sources in place of its declarations, the shape the ruleset had before every
+program declared: a dependent compiles them, and no declaration emit waits on
+another. `tsgo` and `oxc` pin the writer whatever the flag says -- `tsgo` for
+sources whose exported types a declaration cannot name without inferring them,
+a generator's output that carries no annotations and that the generator cannot
+be made to annotate.
+
+Either way the program's dependents read what it publishes; only the writer
+changes.""",
     ),
     "srcs": attr.label_list(
         doc = """The package's files.

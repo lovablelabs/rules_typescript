@@ -17,7 +17,8 @@ RULE="${RUNFILES}/ts/private/rules/ts_compile.bzl"
 want="${TEST_TMPDIR}/want"
 got="${TEST_TMPDIR}/got"
 
-printf '%s\n' data deps emit node_modules package_scopes source_node_modules srcs tsconfig type_inputs type_views > "${want}"
+printf '%s\n' data declaration_writer deps emit node_modules package_scopes source_node_modules srcs tsconfig \
+  type_inputs type_views > "${want}"
 
 # The dict runs from `TS_COMPILE_ATTRS = {` to the closing brace at column 0; a
 # public attribute is a 4-space-indented quoted key at that depth.
