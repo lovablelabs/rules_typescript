@@ -283,3 +283,13 @@ declaring_over_source_deps_fails_test = analysistest.make(
     expect_failure = True,
     config_settings = {str(Label("//ts:declarations")): "sources"},
 )
+
+def _oxc_writer_rejects_js_srcs_impl(ctx):
+    env = analysistest.begin(ctx)
+    asserts.expect_failure(env, "cannot be combined with the isolated declarations")
+    return analysistest.end(env)
+
+oxc_writer_rejects_js_srcs_test = analysistest.make(
+    _oxc_writer_rejects_js_srcs_impl,
+    expect_failure = True,
+)

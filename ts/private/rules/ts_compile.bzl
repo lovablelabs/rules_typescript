@@ -588,10 +588,24 @@ def compile_program(
         # publishes its sources instead.
         declarations = declarations and emit
 
+    # A JavaScript src sets allowJs, which isolated declarations cannot be set
+    # beside (TS5053), so oxc cannot write this program's declarations. Say so
+    # rather than fall back to tsgo: a target that names a writer gets that
+    # writer or an error, never a different one without saying.
+    if declarations and declaration_writer == "oxc" and js_srcs:
+        fail(
+            "ts_compile: {} sets declaration_writer = \"oxc\" and has JavaScript srcs:\n  {}\n".format(
+                ctx.label,
+                "\n  ".join(sorted([src.short_path for src in js_srcs])),
+            ) +
+            "A JavaScript src sets allowJs, which cannot be combined with the " +
+            "isolated declarations oxc writes from (TS5053).\nName the tsgo " +
+            "writer, or move the JavaScript out of this program.",
+        )
+
     # oxc writes a declaration from each source alone, so it reads no
-    # dependency's declarations and waits for none. A JavaScript src keeps tsgo,
-    # since isolated declarations cannot be set beside allowJs (TS5053).
-    oxc_declarations = declarations and declaration_writer == "oxc" and not js_srcs
+    # dependency's declarations and waits for none.
+    oxc_declarations = declarations and declaration_writer == "oxc"
     oxc = get_oxc_toolchain(ctx) if compile_srcs and (emit or oxc_declarations) else None
 
     dep_npm_package_sets = []

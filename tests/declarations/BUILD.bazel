@@ -11,6 +11,7 @@ load(
     "dependent_compiles_source_dep_test",
     "dependent_skips_source_implementations_test",
     "leaf_declares_on_demand_test",
+    "oxc_writer_rejects_js_srcs_test",
     "sources_writer_publishes_sources_test",
     "writer_overrides_the_flag_test",
 )
@@ -193,4 +194,23 @@ ts_compile(
 declaring_over_source_deps_fails_test(
     name = "declaring_over_source_deps_fails_test",
     target_under_test = ":writer_pinned_over_sources",
+)
+
+# oxc writes from isolated declarations, which allowJs rules out, so a
+# JavaScript src is named rather than quietly handed to tsgo.
+ts_compile(
+    name = "writer_oxc_with_js",
+    srcs = [
+        "writer_js_src.js",
+        "writer_pinned_leaf.ts",
+    ],
+    declaration_writer = "oxc",
+    emit = False,  # keep
+    # Fails analysis on purpose; only the test below may reach it.
+    tags = ["manual"],
+)
+
+oxc_writer_rejects_js_srcs_test(
+    name = "oxc_writer_rejects_js_srcs_test",
+    target_under_test = ":writer_oxc_with_js",
 )
