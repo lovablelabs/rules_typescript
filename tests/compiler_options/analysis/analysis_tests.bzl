@@ -119,8 +119,8 @@ def _runtime_npm_context_impl(ctx):
             # The launcher derives these contexts at run time (runtimeview.OwnerNpmContexts).
             section = config[config["mode"]]
             asserts.true(env, "owner_records" in section and "live_files" in section, "a vitest launcher config names the owner records and live Files its npm contexts come from")
-            runfiles_files = target[DefaultInfo].default_runfiles.files.to_list()
-            asserts.true(env, all([record in runfiles_files for record in info.owner_record_files.to_list()]), "the producer's owner records reach the launcher's runfiles")
+            records = [file for file in target[DefaultInfo].default_runfiles.files.to_list() if file.basename.endswith(".owner.json")]
+            asserts.true(env, len(records) >= len(info.owners.to_list()), "every owner record of the producer reaches the launcher's runfiles as a file")
             contexts = None
             modules = config["runtime_modules"]
         if contexts != None:

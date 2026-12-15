@@ -1,8 +1,10 @@
 # gazelle:ignore
 
+load("@io_bazel_rules_go//go:def.bzl", "go_test")
 load("//npm:defs.bzl", "node_modules")
 load("//tests:action_lines_tests.bzl", "action_lines_test")
 load("//ts:defs.bzl", "ts_compile", "ts_test")
+load(":owner_record.bzl", "owner_record")
 
 _SRCS = [
     "a/x.ts",
@@ -103,4 +105,23 @@ action_lines_test(
         "-runtime_targets=",
     ],
     target_under_test = ":scoped_test",
+)
+
+owner_record(
+    name = "emitted_owner_record",
+    target = ":emitted",
+)
+
+go_test(
+    name = "nested_scope_test",
+    size = "small",
+    srcs = ["nested_scope_test.go"],
+    data = [
+        ":emitted",
+        ":emitted_owner_record",
+    ],
+    deps = [
+        "//tests/verify",
+        "//ts/tools/runtimeview",
+    ],
 )

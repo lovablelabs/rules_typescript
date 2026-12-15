@@ -53,7 +53,6 @@ all or leaves a target's out.
 | `npm_packages` | `depset of NpmPackageInfo` | The npm closure of this target's deps: what the ownership manifest names and a runner checks its packages against. A package itself arrives through its `NpmPackageInfo` |
 | `npm_files` | `depset of File` | The store files this target's program and runtime reach: the importer links of its direct npm deps and their `@types` twins, the member links its deps name, every store tree and edge link of their closures, the hoist links whose names the closure holds with the trees they enter ([The Store](node-modules.md#the-store)), and its first-party deps' `npm_files`. An action stages this and nothing else of the store. A dep's emitted `.d.ts` imports the packages the dep declared and resolves them from the dep's own importer's links, which this depset carries into the consumer's action |
 | `owners` | `depset of struct(label, files, declarations, type_inputs, importers)` with optional `declaration_files`, `canonical_links`, `asset_files`, `runtime_files`, `runtime_scopes` and `npm_bindings` | One record per first-party target in the closure, this one first: `label`, the string a `deps` list writes; `files`, its owned files for the [strict-deps check](ts-compile.md#deps-have-to-be-direct); `declarations`, its own alone; `type_inputs`, consumer compiler inputs including declarations and declared package scopes; `importers`, its npm importer directories. A consumer reads each record's `type_inputs`; [joining its sources](ts-test.md#the-tests-program) removes only its `declarations` from that set. Optional `runtime_files` contains immutable `(source File, runtime File)` pairs for runfiles File identity and package-scope projection. An npm package's declarations arrive through `npm_files` |
-| `owner_record_files` | `depset of File` | The `<name>.owner.json` of each record in `owners` that has one: the record's modules, package scopes, links and npm lookups, for a consumer that reads them at execution. A vitest `ts_test`'s launcher derives the test's npm lookup contexts from them. A `TsInfo` built before these files may omit the field |
 
 An emitted library publishes source/runtime pairs for shared module placement,
 runfiles admission and package-scope projection. A source-mode consumer of a relocated dependency records its original source and staged TypeScript File in the same pairs; `sources` and compiler inputs keep their original identities. A custom producer supplies `runtime_files` as a
@@ -71,6 +70,13 @@ Previous owner records may omit `runtime_files`. The consumer preserves their
 original records and published runtime File identities at their exec paths,
 without inventing pairs or adding an empty field. Declaration-only and
 runtime-bearing custom producers need no edit to retain this contract.
+
+Optional `record_file` is the record's `<name>.owner.json`: its modules, package
+scopes, canonical links and npm lookups, for a consumer that reads them at
+execution. A vitest `ts_test`'s launcher derives the test's npm lookup contexts
+from them, and a compile's package-scope actions read their module targets from
+them. A consumer writes the file itself for a record without one, so a custom
+producer need not supply it.
 
 Optional `runtime_scopes` is a tuple of immutable `(original scope File,
 runtime File)` pairs, separate from module mappings. Consumers reuse a pair

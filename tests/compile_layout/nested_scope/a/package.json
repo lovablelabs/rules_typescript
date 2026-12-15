@@ -1,1 +1,1 @@
-{"type": "module"}
+{"type": "module", "imports": {"#x": "./x.ts", "#y": "./b/y.ts"}}

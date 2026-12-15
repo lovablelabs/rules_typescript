@@ -64,22 +64,27 @@ type scopeKey struct{ root, source string }
 // runtime_npm_contexts (ts/private/node_modules.bzl) does at analysis.
 //
 // A module's context holds the bindings its owner's lookup reaches from the module's source directory,
-// and, when the manifest of its nearest package scope is a runfiles entry, the bindings the same lookup
-// reaches from that scope's directory. A module with neither has no context. present reports whether a
-// runfiles path is a runfiles entry; workspace is the main repository's runfiles directory name.
+// and, when the manifest of its nearest package scope is present, the bindings the same lookup reaches
+// from that scope's directory. A module with neither has no context. present reports whether a package
+// scope's manifest is present at a runfiles path; workspace is the main repository's runfiles directory name.
 func OwnerNpmContexts(records []OwnerRecord, live LiveFiles, workspace string, present func(string) bool) ([]NpmContext, []map[string]string, error) {
 	canonical := map[string]string{}
+	conflicting := map[string]bool{}
 	for _, record := range records {
 		for _, link := range record.Links {
 			if previous, ok := canonical[link.Link]; ok && previous != link.Canonical {
-				return nil, nil, fmt.Errorf("ts_launcher: runtime alias %q has conflicting canonical Files %q and %q", link.Link, previous, link.Canonical)
+				conflicting[link.Link] = true
 			}
 			canonical[link.Link] = link.Canonical
 		}
 	}
 	liveFiles := map[string]bool{}
 	for _, module := range live.Modules {
-		liveFiles[canonicalFile(module, canonical)] = true
+		file, err := canonicalFile(module, canonical, conflicting)
+		if err != nil {
+			return nil, nil, err
+		}
+		liveFiles[file] = true
 	}
 	for _, data := range live.Data {
 		liveFiles[data] = true
@@ -90,7 +95,7 @@ func OwnerNpmContexts(records []OwnerRecord, live LiveFiles, workspace string, p
 	for _, record := range records {
 		for _, binding := range record.NpmBindings {
 			if previous, ok := stores[binding.Link]; ok && previous != binding.Store {
-				return nil, nil, fmt.Errorf("ts_launcher: npm link %q has conflicting store identities %q and %q; publish one store for that link", binding.Link, previous, binding.Store)
+				return nil, nil, fmt.Errorf("ts_launcher: npm link %q has conflicting store identities %q and %q. Did you mean to publish one store for that link?", binding.Link, previous, binding.Store)
 			}
 			stores[binding.Link] = binding.Store
 		}
@@ -140,8 +145,9 @@ func OwnerNpmContexts(records []OwnerRecord, live LiveFiles, workspace string, p
 				continue
 			}
 			lookup := RunfilesPath(module.Source, workspace)
-			if !module.SourceDirectory {
-				lookup = parent(lookup)
+			if i := strings.LastIndex(lookup, "/"); !module.SourceDirectory && i >= 0 {
+				// A file at the runfiles root is its own lookup directory, as _npm_source_directory has it.
+				lookup = lookup[:i]
 			}
 			own := bindings(lookup)
 			var packageScope *NpmPackageScope
@@ -172,15 +178,19 @@ func OwnerNpmContexts(records []OwnerRecord, live LiveFiles, workspace string, p
 	return contexts, sets, nil
 }
 
-func canonicalFile(file string, links map[string]string) string {
+// canonicalFile is canonical_runtime_file (ts/private/providers.bzl): the File a link chain ends at.
+func canonicalFile(file string, links map[string]string, conflicting map[string]bool) (string, error) {
 	for range len(links) + 1 {
 		target, ok := links[file]
 		if !ok {
-			return file
+			return file, nil
+		}
+		if conflicting[file] {
+			return "", fmt.Errorf("ts_launcher: runtime alias %q has conflicting canonical Files. Did you mean to retain one producer identity?", file)
 		}
 		file = target
 	}
-	return file
+	return "", fmt.Errorf("ts_launcher: runtime aliases contain a cycle at %q. Did you mean to link each publication to its producer's runtime File?", file)
 }
 
 type scopeDestination struct{ scope, manifest string }

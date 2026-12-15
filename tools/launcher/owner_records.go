@@ -4,14 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/mikn/rules_typescript/ts/tools/runtimeview"
 )
 
 // ownerNpmContexts derives a test's npm contexts from the owner records and live Files its config
-// lists, resolving every path through r, the staged runfiles tree.
+// lists, resolving each list and record through r.
 func ownerNpmContexts(r *Resolver, workspace, recordsList, liveList string) ([]NpmContext, []map[string]string, error) {
 	shortPaths, err := readListLines(r, recordsList)
 	if err != nil {
@@ -38,6 +37,7 @@ func ownerNpmContexts(r *Resolver, workspace, recordsList, liveList string) ([]N
 		return nil, nil, err
 	}
 	var live runtimeview.LiveFiles
+	available := map[string]bool{}
 	for _, line := range lines {
 		kind, file, ok := strings.Cut(line, " ")
 		switch {
@@ -45,11 +45,15 @@ func ownerNpmContexts(r *Resolver, workspace, recordsList, liveList string) ([]N
 			live.Modules = append(live.Modules, file)
 		case ok && kind == "d":
 			live.Data = append(live.Data, file)
+		case ok && kind == "o":
+			available[runtimeview.RunfilesPath(file, workspace)] = true
+		case ok && kind == "y":
+			available[file] = true
 		default:
-			return nil, nil, fmt.Errorf("ts_launcher: live files line %q is neither \"m <path>\" nor \"d <path>\"", line)
+			return nil, nil, fmt.Errorf("ts_launcher: live files line %q is not \"m\", \"d\", \"o\" or \"y\" and a path", line)
 		}
 	}
-	return runtimeview.OwnerNpmContexts(records, live, workspace, stagedEntry(r.Dir()))
+	return runtimeview.OwnerNpmContexts(records, live, workspace, func(path string) bool { return available[path] })
 }
 
 func readListLines(r *Resolver, rlocation string) ([]string, error) {
@@ -68,30 +72,4 @@ func readListLines(r *Resolver, rlocation string) ([]string, error) {
 		}
 	}
 	return lines, nil
-}
-
-// stagedEntry reports whether a runfiles path is an entry of the tree Resolver.Stage wrote at root:
-// it exists, and no directory above it is a link, which a path inside a directory entry passes through.
-func stagedEntry(root string) func(string) bool {
-	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return func(string) bool { return false }
-	}
-	plain := map[string]bool{}
-	return func(rlocation string) bool {
-		if !localRunfilesPath(rlocation) {
-			return false
-		}
-		if _, err := os.Lstat(filepath.Join(realRoot, filepath.FromSlash(rlocation))); err != nil {
-			return false
-		}
-		directory := filepath.Dir(filepath.FromSlash(rlocation))
-		known, ok := plain[directory]
-		if !ok {
-			resolved, err := filepath.EvalSymlinks(filepath.Join(realRoot, directory))
-			known = err == nil && resolved == filepath.Join(realRoot, directory)
-			plain[directory] = known
-		}
-		return known
-	}
 }

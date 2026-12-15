@@ -125,7 +125,7 @@ func javaScriptRuntime(module OwnerModule) bool {
 
 // ScopeTargets returns the targets of the pairs that a package scope staged at destination governs:
 // each pair whose source sits at or below the scope's directory and whose runtime File places the
-// scope at destination, as runtime_scope_targets placed them at analysis.
+// scope at destination, with the source relative to the scope and the runtime File to destination.
 func ScopeTargets(pairs []ModulePair, scope, scopeRoot, destination string) []ScopeTarget {
 	scopeDirectory := parent(scope)
 	base := path.Base(scope)

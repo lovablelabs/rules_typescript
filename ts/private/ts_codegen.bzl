@@ -209,18 +209,18 @@ def _ts_codegen_impl(ctx):
         js = depset([f for f in outs if f.extension in _JS_EXTENSIONS])
         declarations = depset([f for f in outs if f.basename.endswith(_DECLARATION_SUFFIXES)])
     data = depset([f for f in ctx.outputs.outs if f.extension == "json"], order = "postorder")
-    return [
-        DefaultInfo(files = files),
-        ts_info(
-            js = js,
-            declarations = declarations,
-            data = data,
-            label = ctx.label,
-            source_files = depset(),
-            generated_inputs = declarations,
-            write_owner_record = lambda record: write_owner_record(ctx, record),
-        ),
-    ]
+    record_file = ctx.actions.declare_file(ctx.label.name + ".owner.json")
+    info = ts_info(
+        js = js,
+        declarations = declarations,
+        data = data,
+        label = ctx.label,
+        source_files = depset(),
+        generated_inputs = declarations,
+        record_file = record_file,
+    )
+    write_owner_record(ctx, info.owners.to_list()[0], record_file)
+    return [DefaultInfo(files = files), info]
 
 # ─── Rule declaration ──────────────────────────────────────────────────────────
 

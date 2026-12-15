@@ -45,6 +45,8 @@ def runtime_scope_inputs(args, scopes):
     for scope in scopes:
         args.add("-runtime_scope=" + _scope_check(scope.source, scope.runtime))
         inputs.extend([scope.source, scope.runtime])
+        if pairs != None and scope.module_pairs.list != pairs.list:
+            fail("runtime scope checks of one action name the module pairs lists '{}' and '{}'. Did you mean to check them in separate actions?".format(pairs.list.path, scope.module_pairs.list.path))
         pairs = scope.module_pairs
     if pairs == None:
         return depset(inputs)

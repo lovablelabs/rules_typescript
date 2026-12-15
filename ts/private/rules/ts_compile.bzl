@@ -65,7 +65,7 @@ over the same attributes.
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("//ts/private:node_modules.bzl", "importer_chain", "importer_linking", "npm_closure", "npm_hoist_links")
-load("//ts/private:owner_records.bzl", "write_owner_record")
+load("//ts/private:owner_records.bzl", "owner_record_files", "write_owner_record")
 load(
     "//ts/private:providers.bzl",
     "NodeModulesInfo",
@@ -315,11 +315,12 @@ def _module_pair_line(pair):
 def _module_pairs_list(ctx, own_pairs, records, runtime_files, data_files, retained, staged, links):
     """Writes the list the scope actions read the compile's module pairs from (runtimeview.ReadModulePairs).
 
-    Own pairs are listed; a dependency's pairs come from its owner record, live when their runtime File
-    is among the listed runtime, data, retained or staged Files. The list expands at execution.
+    Own pairs are listed. A dependency's owner record supplies the pairs compile_program projects: its
+    module pairs whose runtime File is listed runtime or data, and its JavaScript pairs, assets included,
+    whose runtime File is listed data, retained or staged. The list expands at execution.
 
     Returns:
-        struct(list, records): the list and the owner record Files it names.
+        struct(list, records): the list, and a depset of the owner record Files it names.
     """
     pairs_list = ctx.actions.declare_file(ctx.label.name + ".module_pairs.txt")
     args = ctx.actions.args()
@@ -332,7 +333,7 @@ def _module_pairs_list(ctx, own_pairs, records, runtime_files, data_files, retai
     args.add_all(staged, format_each = "s %s", expand_directories = False)
     args.add_all(links, format_each = "a %s", expand_directories = False)
     ctx.actions.write(pairs_list, args)
-    return struct(list = pairs_list, records = records)
+    return struct(list = pairs_list, records = depset(records))
 
 def _record_label(record):
     text = getattr(record, "label", "")
@@ -643,7 +644,6 @@ def compile_program(
     npm_links = {}
     direct_labels = []
     owner_sets = []
-    owner_record_sets = []
     held_as_sources = {}
     overlays = {}
     dep_manifests = []
@@ -678,7 +678,6 @@ def compile_program(
         dep_npm_view_sets.append(getattr(info, "npm_view_files", None))
         direct_labels.append(label_text(dep.label))
         owner_sets.append(info.owners)
-        owner_record_sets.append(getattr(info, "owner_record_files", depset()))
         if _encloses(dep.label, ctx.label):
             directory = _bin_dir(ctx, dep.label)
             overlays[directory] = directory[len(ctx.bin_dir.path) + 1:]
@@ -1215,9 +1214,8 @@ def compile_program(
     pairs_lists = []
     pairs_list_inputs = struct(
         own = own_scope_pairs + declaration_pairs,
-        records = depset(transitive = owner_record_sets),
-        runtime = depset(transitive = transitive_js_sets + runtime_source_sets),
-        data = depset(transitive = dependency_data_sets),
+        runtime = depset(transitive = transitive_js_sets + runtime_source_sets, order = "postorder"),
+        data = depset(transitive = dependency_data_sets, order = "postorder"),
         retained = list(retained_data.keys()),
         staged = list(data_staged),
         links = [link for link, _canonical in canonical_links],
@@ -1226,7 +1224,8 @@ def compile_program(
     def module_pairs_list():
         if not pairs_lists:
             i = pairs_list_inputs
-            pairs_lists.append(_module_pairs_list(ctx, i.own, i.records, i.runtime, i.data, i.retained, i.staged, i.links))
+            records = owner_record_files(ctx, dependency_owners, "scope_owners")
+            pairs_lists.append(_module_pairs_list(ctx, i.own, records, i.runtime, i.data, i.retained, i.staged, i.links))
         return pairs_lists[0]
 
     module_sources = {source: True for source, _runtime in module_pairs}
@@ -1293,6 +1292,7 @@ def compile_program(
         src if src.is_source else data_sources.get(src, src)
         for src in data_srcs
     ] + as_built + type_inputs + package_scopes
+    record_file = ctx.actions.declare_file(ctx.label.name + ".owner.json")
     own_record = struct(
         label = label_text(ctx.label),
         files = depset(
@@ -1316,9 +1316,10 @@ def compile_program(
         replaced_scope = replaced_scope,
         importers = tuple(own_importers),
         npm_bindings = tuple({(selected.name, selected.link.link, selected.link.store.tree): True for selected in lookup_npm}),
+        record_file = record_file,
     )
+    write_owner_record(ctx, own_record, record_file)
     owners = depset([own_record], transitive = owner_sets)
-    owner_record_files = depset([write_owner_record(ctx, own_record)], transitive = owner_record_sets)
 
     # tsc reads a JSON src on its own: an import resolves to it, and the nearest
     # package.json decides a module's format and the package's own name.
@@ -1654,7 +1655,6 @@ def compile_program(
         npm_files = npm_files,
         npm_view_files = npm_view_files,
         owners = owners,
-        owner_record_files = owner_record_files,
     )
 
     output_groups = {}
