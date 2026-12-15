@@ -1,17 +1,20 @@
 """`js_runtime` selects the js_runtime_type toolchain a program runs on.
 
-//tests/js_runtime/toolchains declares the toolchains of js_runtime =
-"marked" with js_runtime_toolchains: a copy of the default node named
-marked_node, runtime_name "marked" and an args_prefix that sets
-process.title. :named_test sets js_runtime and asserts, from inside the
-process, the executable's real path and the title. :default_test sets none
-and asserts the default node, so the named toolchains never match an empty
-js_runtime and the default ones never match "marked", although the default
-ones are registered first.
+MODULE.bazel declares two runtimes through the ts extension and registers
+them: "marked" with ts.js_runtime, a copy of the default node named
+marked_node (//tests/js_runtime/marked) with runtime_name "marked" and an
+args_prefix that sets process.title, and "node_nvmrc" with ts.node_runtime,
+the Node release the .nvmrc here names. :named_test sets js_runtime and
+asserts, from inside the process, the executable's real path and the title.
+:default_test sets none and asserts the default node, so the named toolchains
+never match an empty js_runtime and the default ones never match "marked",
+although the default ones are registered first.
 
 :named_binary_test and :default_binary_test pin the same for ts_binary at
 analysis: the launcher config and the runfiles name the marked copy, or not,
 and the resolved JsRuntimeInfo's runtime_name is "marked".
+:node_runtime_test pins ts.node_runtime's repositories the same way.
+
 :unregistered_runtime_test pins that a name no toolchain matches fails
 analysis instead of running on no runtime.
 
@@ -20,14 +23,18 @@ transition: the runtime is then resolved with no name.
 
 :shared_configuration_test pins what the transition must not do: every target
 under :named_test except the runtime edge, its node_modules tree and npm deps
-included, is configured as under :default_test.
+included, is configured as under :default_test. :runtime_repos_test pins that
+no target here depends on a runtime's repository: only register_toolchains
+names it.
 """
 
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//ts:defs.bzl", "ts_binary", "ts_test")
 load(
     ":js_runtime_tests.bzl",
     "default_runtime_test",
     "named_runtime_test",
+    "node_runtime_test",
     "shared_configuration_test",
     "unregistered_runtime_test",
 )
@@ -90,4 +97,39 @@ shared_configuration_test(
     name = "shared_configuration_test",
     default = ":default_test",
     target_under_test = ":named_test",
+)
+
+ts_binary(
+    name = "node_binary",
+    entry_point = "main.mjs",
+    js_runtime = "node_nvmrc",  # keep
+    tags = ["manual"],
+)
+
+node_runtime_test(
+    name = "node_runtime_test",
+    target_under_test = ":node_binary",
+)
+
+_RUNTIME_USERS = [
+    ":default_binary",
+    ":default_test",
+    ":named_binary",
+    ":named_test",
+    ":node_binary",
+]
+
+genquery(
+    name = "runtime_users_deps",
+    testonly = True,
+    expression = "deps(set({}))".format(" ".join(["//tests/js_runtime" + label for label in _RUNTIME_USERS])),
+    opts = ["--output=label"],
+    scope = _RUNTIME_USERS,
+)
+
+sh_test(
+    name = "runtime_repos_test",
+    size = "small",
+    srcs = ["runtime_repos_test.sh"],
+    data = [":runtime_users_deps"],
 )

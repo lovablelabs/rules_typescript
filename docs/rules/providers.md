@@ -229,10 +229,9 @@ the member.
 
 ## Toolchain Contract
 
-`@rules_typescript//ts/toolchain:defs.bzl` exports twenty-three names: seven
-toolchain type labels, six providers, seven accessors, the
-`ts_runtime_tools` rule, and the `js_runtime_toolchains` and
-`node_runtime_toolchains` macros.
+`@rules_typescript//ts/toolchain:defs.bzl` exports twenty-one names: seven
+toolchain type labels, six providers, seven accessors, and the
+`ts_runtime_tools` rule.
 
 ```python
 load(
@@ -257,8 +256,6 @@ load(
     "get_runtime_tools",
     "get_tools_toolchain",
     "get_tsgo_toolchain",
-    "js_runtime_toolchains",
-    "node_runtime_toolchains",
     "ts_runtime_tools",
 )
 ```
@@ -372,18 +369,22 @@ another version, Bun or Deno, in the same build as the rest:
   the workspace's default runtime: the toolchains `//ts/toolchain:all`
   registers carry `target_settings = ["//ts/toolchain:default_js_runtime"]`
   and match only then.
-- `js_runtime_toolchains(name, runtime, binaries, runtime_name = "node",
-  args_prefix = [])` declares one `js_runtime_type` toolchain per entry of
-  `binaries`, a dict from a platform (a key of `PLATFORMS` in
-  `@rules_typescript//platforms:platforms.bzl`: `linux_amd64`,
-  `linux_arm64`, `darwin_amd64`, `darwin_arm64`, `windows_amd64`) to the
-  label of the runtime executable for it, as a string. Each matches only
-  while the flag equals `runtime`. `runtime_name` and `args_prefix` become
-  `JsRuntimeInfo`'s.
-- `node_runtime_toolchains(name, runtime, repository_prefix)` is that macro
-  over the repositories of a rules_nodejs `node.toolchain(name =
-  "<repository_prefix>", ...)`: `@<repository_prefix>_<platform>//:node_bin`
-  for every platform in `NODE_PLATFORMS`.
+- The `ts` module extension declares a named runtime, and its hub
+  repository of the same name holds one `js_runtime_type` toolchain per
+  platform, each matching only while the flag equals the name. Register it
+  with `register_toolchains("@<name>//:all")`; no target in the workspace
+  names it.
+  - `ts.node_runtime(name, node_version = "", node_version_from_nvmrc = None,
+    args_prefix = [])` is a nodejs.org release of one full version, fetched
+    with rules_nodejs for every platform in `NODE_PLATFORMS` into
+    `<name>_<platform>` repositories.
+  - `ts.js_runtime(name, binaries, runtime_name = "node", args_prefix = [])`
+    is any runtime: `binaries` maps a platform (a key of `PLATFORMS` in
+    `@rules_typescript//platforms:platforms.bzl`: `linux_amd64`,
+    `linux_arm64`, `darwin_amd64`, `darwin_arm64`, `windows_amd64`) to the
+    label of the executable for it, from a repository the module fetches
+    itself. A platform it leaves out has no toolchain.
+  - `runtime_name` and `args_prefix` become `JsRuntimeInfo`'s.
 - `ts_test` and `ts_binary` take `js_runtime`. The program behind each has
   one dependency, `//ts/toolchain:resolved_js_runtime`, that resolves
   `js_runtime_type` and returns its `JsRuntimeInfo`. A transition on that edge
@@ -398,9 +399,16 @@ toolchain a workspace declares itself in place of `//ts/toolchain:all`'s needs
 the same `target_settings`, or it matches every name and, registered first,
 shadows them.
 
-`use_repo` the platforms the build targets: the toolchain of a platform whose
-repository is not visible fails only when resolution selects it. A name no
-registered toolchain matches on the target platform fails analysis.
+A runtime name is global, since it is a value of one flag. The root module's
+declaration of a name wins over another module's; any other name declared
+twice fails, naming both modules.
+
+A version rules_nodejs's table does not know yet has its hashes read once from
+the release's `SHASUMS256.txt` on nodejs.org; `MODULE.bazel.lock` records
+them, as it does for rules_nodejs's own `node.toolchain`.
+
+A name a program's `js_runtime` gives that no registered toolchain matches on
+the target platform fails analysis.
 
 Only the edge to the runtime changes configuration. The target, its deps and
 its `node_modules` tree build in the configuration they would have without
@@ -432,38 +440,16 @@ Node 26 for one tree, from a `.nvmrc` beside it:
 
 ```python
 # MODULE.bazel
-node = use_extension("@rules_nodejs//nodejs:extensions.bzl", "node")
-node.toolchain(
-    name = "nodejs",
-    node_version_from_nvmrc = "//:.nvmrc",
-)
-node.toolchain(
+ts = use_extension("@rules_typescript//ts:extensions.bzl", "ts")
+ts.node_runtime(
     name = "node26",
     node_version_from_nvmrc = "//infra/buildkite:.nvmrc",
 )
-use_repo(
-    node,
-    "node26_darwin_amd64",
-    "node26_darwin_arm64",
-    "node26_linux_amd64",
-    "node26_linux_arm64",
-    "node26_windows_amd64",
-)
+use_repo(ts, "node26")
 
 register_toolchains(
     "@rules_typescript//ts/toolchain:all",
-    "//tools/js:all",
-)
-```
-
-```python
-# tools/js/BUILD.bazel
-load("@rules_typescript//ts/toolchain:defs.bzl", "node_runtime_toolchains")
-
-node_runtime_toolchains(
-    name = "node26",
-    runtime = "node26",
-    repository_prefix = "node26",
+    "@node26//:all",
 )
 ```
 
@@ -478,6 +464,8 @@ ts_test(
 
 or, for every `ts_test` and `ts_binary` under `infra/buildkite`,
 `# gazelle:ts_js_runtime node26` in `infra/buildkite/BUILD.bazel`.
+`node_version = "26.15.0"` in place of `node_version_from_nvmrc` pins the
+same without a file.
 
 Bun for a `ts_binary`, from its release archive:
 
@@ -492,18 +480,16 @@ http_archive(
     strip_prefix = "bun-linux-x64",
     urls = ["https://github.com/oven-sh/bun/releases/download/bun-v1.3.0/bun-linux-x64.zip"],
 )
-```
 
-```python
-# tools/js/BUILD.bazel
-load("@rules_typescript//ts/toolchain:defs.bzl", "js_runtime_toolchains")
-
-js_runtime_toolchains(
+ts = use_extension("@rules_typescript//ts:extensions.bzl", "ts")
+ts.js_runtime(
     name = "bun1",
-    runtime = "bun1",
-    runtime_name = "bun",
     binaries = {"linux_amd64": "@bun_linux_x64//:bun"},
+    runtime_name = "bun",
 )
+use_repo(ts, "bun1")
+
+register_toolchains("@bun1//:all")
 ```
 
 ```python

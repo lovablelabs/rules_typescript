@@ -76,7 +76,8 @@ toolchain_type(name = "runtime_tools_type")
 # The registered JavaScript runtime a program runs on, such as "node26" or
 # "bun1", set on a program's edge to :resolved_js_runtime by the `js_runtime`
 # attribute of ts_test and ts_binary. Empty is the workspace's default
-# runtime; js_runtime_toolchains declares the toolchains that match a name.
+# runtime; the ts extension's node_runtime and js_runtime tags declare the
+# toolchains that match a name.
 string_flag(
     name = "js_runtime",
     build_setting_default = "",

@@ -75,10 +75,23 @@ default_runtime_test = analysistest.make(
 
 def _unregistered_runtime_impl(ctx):
     env = analysistest.begin(ctx)
-    asserts.expect_failure(env, "js_runtime = \"unregistered\", and no js_runtime_type toolchain matches it")
+    asserts.expect_failure(env, "runs on the JavaScript runtime \"unregistered\", from its js_runtime attribute or //ts/toolchain:js_runtime, and no js_runtime_type toolchain for the target platform")
     return analysistest.end(env)
 
 unregistered_runtime_test = analysistest.make(_unregistered_runtime_impl, expect_failure = True)
+
+def _node_runtime_impl(ctx):
+    env = analysistest.begin(ctx)
+    runtime = _launcher_runtime(env)
+    asserts.true(env, "node_nvmrc_" in runtime and runtime.endswith("/node"), "the launcher runs ts.node_runtime's node, got " + runtime)
+    resolved = _resolved_runtime(env)
+    asserts.equals(env, "node", resolved.runtime_name if resolved else None, "JsRuntimeInfo.runtime_name")
+    return analysistest.end(env)
+
+node_runtime_test = analysistest.make(
+    _node_runtime_impl,
+    extra_target_under_test_aspects = [runnable_action_aspect, _resolved_runtime_aspect],
+)
 
 _ConfigurationsInfo = provider(
     doc = "The output directory each target below a runnable was configured with, by label.",

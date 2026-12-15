@@ -634,8 +634,8 @@ _TEST_ATTRS = {
     ),
     "js_runtime": attr.string(
         doc = "The registered JavaScript runtime the tests run on: the " +
-              "value of //ts/toolchain:js_runtime a js_runtime_toolchains " +
-              "call matches. Empty runs on the workspace's default runtime. " +
+              "value of //ts/toolchain:js_runtime a ts.node_runtime or " +
+              "ts.js_runtime tag declares. Empty runs on the workspace's default runtime. " +
               "Only the program's edge to its runtime changes configuration; " +
               "the test and its deps build as without it. The runner must " +
               "work on the runtime: vitest and node:test assume Node.",

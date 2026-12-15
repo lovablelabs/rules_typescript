@@ -13,13 +13,14 @@ Both are backed here by Node.js from rules_nodejs; a consumer can register
 Deno, Bun, or a wrapper of their own for either role.
 
 A program can run on another runtime than the workspace's default:
-`//ts/toolchain:js_runtime` names a registered runtime, `js_runtime_toolchains`
-and `node_runtime_toolchains` declare the js_runtime_type toolchains that match
-a name, and the `js_runtime` attribute of ts_test and ts_binary sets it on one
-edge of that target's program, the one to the runtime.
+`//ts/toolchain:js_runtime` names a registered runtime, the `ts` module
+extension's `node_runtime` and `js_runtime` tags declare the js_runtime_type
+toolchains that match a name (ts/private/runtime_repos.bzl), and the
+`js_runtime` attribute of ts_test and ts_binary sets it on one edge of that
+target's program, the one to the runtime.
 """
 
-load("//platforms:platforms.bzl", "PLATFORMS", "constraints")
+load("//platforms:platforms.bzl", "constraints")
 
 # Label(), not a string: these resolve in this file's repository mapping, so
 # they keep working when a consumer gives rules_typescript another repo name.
@@ -152,8 +153,8 @@ PROGRAM_RUNTIME_ATTRS = {
 def program_js_runtime(ctx):
     """The runtime of a program with PROGRAM_RUNTIME_ATTRS and `js_runtime`.
 
-    A name no registered toolchain matches is an error, not a program with no
-    runtime.
+    A name the `js_runtime` attribute gives that no registered toolchain
+    matches is an error, not a program with no runtime.
 
     Args:
       ctx: The rule context of a ts_test or ts_binary program.
@@ -166,16 +167,20 @@ def program_js_runtime(ctx):
     if type(resolved) == "list":
         resolved = resolved[0]
     runtime = resolved[JsRuntimeInfo] if JsRuntimeInfo in resolved else None
-    if not runtime and ctx.attr.js_runtime:
-        fail(("{label}: js_runtime = \"{name}\", and no js_runtime_type " +
-              "toolchain matches it on this platform. Did you declare " +
-              "js_runtime_toolchains(runtime = \"{name}\", ...) or " +
-              "node_runtime_toolchains(runtime = \"{name}\", ...) from " +
-              "@rules_typescript//ts/toolchain:defs.bzl, with a binary for " +
-              "this platform, and register its targets with " +
-              "register_toolchains in MODULE.bazel?").format(
+    name = ctx.attr.js_runtime
+    if not runtime and name:
+        fail(("{label} runs on the JavaScript runtime \"{name}\", from its " +
+              "js_runtime attribute or //ts/toolchain:js_runtime, and no " +
+              "js_runtime_type toolchain for the target platform {platform} " +
+              "matches it. Did you declare it in MODULE.bazel with " +
+              "ts.node_runtime(name = \"{name}\", ...) or " +
+              "ts.js_runtime(name = \"{name}\", ...) of " +
+              "use_extension(\"@rules_typescript//ts:extensions.bzl\", \"ts\"), " +
+              "with a binary for that platform, and register it with " +
+              "register_toolchains(\"@{name}//:all\")?").format(
             label = ctx.label.same_package_label(ctx.attr.public_name),
-            name = ctx.attr.js_runtime,
+            name = name,
+            platform = ctx.fragments.platform.platform,
         ))
     return runtime
 
@@ -238,96 +243,4 @@ def declare_node_tool_toolchains(name):
         toolchain_rule = js_tool_toolchain,
         toolchain_type = JS_TOOL_TOOLCHAIN_TYPE,
         exec_bound = True,
-    )
-
-def js_runtime_toolchains(name, runtime, binaries, runtime_name = "node", args_prefix = []):
-    """Declares the js_runtime_type toolchains of one named runtime.
-
-    One toolchain per platform `binaries` names, each matching only while
-    //ts/toolchain:js_runtime equals `runtime`, the name a ts_test or ts_binary
-    gives in its `js_runtime` attribute. Register the targets with
-    `register_toolchains` in MODULE.bazel.
-
-        # tools/js/BUILD.bazel
-        js_runtime_toolchains(
-            name = "bun1",
-            runtime = "bun1",
-            runtime_name = "bun",
-            binaries = {
-                "linux_amd64": "@bun_linux_x64//:bun",
-                "darwin_arm64": "@bun_darwin_aarch64//:bun",
-            },
-        )
-
-        # MODULE.bazel
-        register_toolchains("//tools/js:all")
-
-    Args:
-        name: Base name prefix for the generated targets.
-        runtime: The value of //ts/toolchain:js_runtime these toolchains match.
-            Not empty: empty is the default runtime's.
-        binaries: Platform (a key of PLATFORMS in
-            @rules_typescript//platforms:platforms.bzl) to the label of the
-            runtime executable built for it, as a string, so that it resolves
-            in the calling module's repository mapping.
-        runtime_name: JsRuntimeInfo.runtime_name: the name diagnostics use.
-        args_prefix: JsRuntimeInfo.args_prefix: arguments placed before the
-            entry script.
-    """
-    if not runtime:
-        fail("js_runtime_toolchains({}): runtime is empty, which is the default runtime's value. Did you mean runtime = \"<name>\", such as \"node26\" or \"bun1\"?".format(name))
-    if not binaries:
-        fail("js_runtime_toolchains({}): binaries is empty. Did you mean binaries = {{\"linux_amd64\": \"@<repository>//:<binary>\"}}?".format(name))
-    for platform in binaries:
-        if platform not in PLATFORMS:
-            fail("js_runtime_toolchains({}): binaries names platform \"{}\", which is not one of {}. Did you mean one of those?".format(name, platform, sorted(PLATFORMS.keys())))
-    native.config_setting(
-        name = name + "_js_runtime",
-        flag_values = {_JS_RUNTIME_FLAG: runtime},
-    )
-    for platform in sorted(binaries.keys()):
-        toolchain_name = "{}_{}".format(name, platform)
-        js_runtime_toolchain(
-            name = "{}_impl".format(toolchain_name),
-            runtime_binary = binaries[platform],
-            runtime_name = runtime_name,
-            args_prefix = args_prefix,
-            # Manual so that a //... build does not download every platform's
-            # runtime; resolution reaches the selected one directly.
-            tags = ["manual"],
-        )
-        native.toolchain(
-            name = toolchain_name,
-            toolchain = ":{}_impl".format(toolchain_name),
-            toolchain_type = JS_RUNTIME_TOOLCHAIN_TYPE,
-            target_compatible_with = constraints(platform),
-            target_settings = [":{}_js_runtime".format(name)],
-        )
-
-def node_runtime_toolchains(name, runtime, repository_prefix):
-    """js_runtime_toolchains over the repositories of a rules_nodejs node.toolchain.
-
-    The binaries are `@<repository_prefix>_<platform>//:node_bin` for each
-    platform in NODE_PLATFORMS, the repositories
-    `node.toolchain(name = "<repository_prefix>", ...)` writes.
-
-        # tools/js/BUILD.bazel
-        node_runtime_toolchains(
-            name = "node26",
-            runtime = "node26",
-            repository_prefix = "node26",
-        )
-
-    Args:
-        name: Base name prefix for the generated targets.
-        runtime: The value of //ts/toolchain:js_runtime these toolchains match.
-        repository_prefix: The `name` of the rules_nodejs `node.toolchain` tag.
-    """
-    js_runtime_toolchains(
-        name = name,
-        runtime = runtime,
-        binaries = {
-            platform: "@{}_{}//:node_bin".format(repository_prefix, platform)
-            for platform in NODE_PLATFORMS
-        },
     )

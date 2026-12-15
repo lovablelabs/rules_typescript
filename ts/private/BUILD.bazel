@@ -145,6 +145,18 @@ bzl_library(
 )
 
 bzl_library(
+    name = "runtime_repos",
+    srcs = ["runtime_repos.bzl"],
+    deps = [
+        ":runtime",
+        "//platforms",
+        "@rules_nodejs//nodejs:repositories",
+        "@rules_nodejs//nodejs/private:fetch_node_repositories",
+        "@rules_nodejs//nodejs/private:node_versions",
+    ],
+)
+
+bzl_library(
     name = "runtime_tools",
     srcs = ["runtime_tools.bzl"],
 )

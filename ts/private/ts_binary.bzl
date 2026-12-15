@@ -347,8 +347,8 @@ _BINARY_ATTRS = {
     ),
     "js_runtime": attr.string(
         doc = "The registered JavaScript runtime the binary runs on: the " +
-              "value of //ts/toolchain:js_runtime a js_runtime_toolchains call " +
-              "matches. Empty runs on the workspace's default runtime. Only " +
+              "value of //ts/toolchain:js_runtime a ts.node_runtime or " +
+              "ts.js_runtime tag declares. Empty runs on the workspace's default runtime. Only " +
               "the program's edge to its runtime changes configuration; the " +
               "binary and its deps build as without it.",
     ),

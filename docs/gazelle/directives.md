@@ -184,7 +184,7 @@ attribute back to it. For compiler `srcs`, the automatic-discovery boundary abov
 `# gazelle:ts_js_runtime <name>` names the JavaScript runtime every `ts_test`
 and `ts_binary` in the directory and below runs on: Gazelle writes
 `js_runtime = "<name>"` on each, hand-written ones included. The name is one a
-`js_runtime_toolchains` or `node_runtime_toolchains` call registers; see
+`ts.node_runtime` or `ts.js_runtime` tag declares; see
 [Named Runtimes](../rules/providers.md#named-runtimes). A subdirectory's own
 directive overrides it, and the directive with no value,
 `# gazelle:ts_js_runtime`, resets the tree below to the default runtime:

@@ -41,8 +41,6 @@ get_oxc_toolchain
 get_runtime_tools
 get_tools_toolchain
 get_tsgo_toolchain
-js_runtime_toolchains
-node_runtime_toolchains
 ts_runtime_tools
 NAMES
 

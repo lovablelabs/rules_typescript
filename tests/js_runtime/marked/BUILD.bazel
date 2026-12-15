@@ -1,0 +1,30 @@
+"""The binaries of the "marked" runtime, which MODULE.bazel declares with
+ts.js_runtime(name = "marked", ...) and registers as @marked//:all.
+
+Each is a copy of the default node for its platform, named marked_node: a
+copy, not a symlink, so the real path a program reads from inside the process
+keeps the name.
+"""
+
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
+
+_PLATFORMS = [
+    "darwin_amd64",
+    "darwin_arm64",
+    "linux_amd64",
+    "linux_arm64",
+    "windows_amd64",
+]
+
+[
+    copy_file(
+        name = "marked_node_" + platform,
+        src = "@nodejs_{}//:node_bin".format(platform),
+        out = platform + "/marked_node",
+        allow_symlink = False,
+        is_executable = True,
+        tags = ["manual"],
+        visibility = ["//visibility:public"],
+    )
+    for platform in _PLATFORMS
+]

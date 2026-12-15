@@ -5,6 +5,7 @@ load("@gazelle//:deps.bzl", "go_repository")
 load("//npm:lazy.bzl", "lockfile_registries")
 load("//npm/private:npm_translate_lock.bzl", "workspace_registries")
 load("//ts/private:go_mod.bzl", "go_repo_name", "parse_go_mod", "tsgo_source_modules")
+load("//ts/private:runtime_repos.bzl", "declare_js_runtimes", "js_runtime_tag", "node_runtime_tag")
 load(
     "//ts/private:toolchain.bzl",
     "TSGO_PLATFORMS",
@@ -157,6 +158,18 @@ def _tsgo_source(module_ctx):
         version = tool.version,
     )
 
+# The repositories the extension creates whatever the tags say; a runtime name
+# may not take one.
+_RESERVED_REPOS = [
+    "check_config",
+    "format_config",
+    "lint_config",
+    "tools_prebuilt",
+    "tsgo_source",
+    "tsgo_source_modules",
+    _TSGO_RELEASE_REPO,
+] + ["{}_{}".format(prefix, platform) for prefix in [_TSGO_REPO_PREFIX, _TOOLS_REPO_PREFIX] for platform in TSGO_PLATFORMS]
+
 def _prebuilt_toolchains_repo_impl(rctx):
     rctx.file("BUILD.bazel", """load(%r, "declare_tools_toolchains", "declare_launcher_toolchains")
 package(default_visibility = ["//visibility:public"])
@@ -237,11 +250,13 @@ def _ts_impl(module_ctx):
         args = formatter.args if formatter else [],
     )
     _tsgo_source(module_ctx)
+    runtimes_reproducible = declare_js_runtimes(module_ctx, _RESERVED_REPOS)
 
-    # Only ts.tsgo(version = ...) downloads a compiler no integrity pins, and
-    # then MODULE.bazel.lock is the one record of the bytes the build used.
+    # Only ts.tsgo(version = ...) downloads a compiler no integrity pins, and a
+    # ts.node_runtime() of a version rules_nodejs does not know reads its hashes
+    # from nodejs.org; then MODULE.bazel.lock is the one record of the bytes.
     return module_ctx.extension_metadata(
-        reproducible = all([spec.platforms[p].integrity for p in TSGO_PLATFORMS]),
+        reproducible = runtimes_reproducible and all([spec.platforms[p].integrity for p in TSGO_PLATFORMS]),
     )
 
 _tsgo_tag = tag_class(
@@ -381,5 +396,7 @@ ts = module_extension(
         "lint": _lint_tag,
         "format": _format_tag,
         "prebuilt_tools": tag_class(attrs = {}, doc = "Opt into the pinned Go tools release from the root module."),
+        "node_runtime": node_runtime_tag,
+        "js_runtime": js_runtime_tag,
     },
 )
