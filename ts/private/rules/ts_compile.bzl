@@ -91,7 +91,7 @@ load(
     "get_tools_toolchain",
 )
 load("//ts/private/actions:check.bzl", "CheckConfigInfo")
-load("//ts/private/actions:emit.bzl", "emit_action")
+load("//ts/private/actions:emit.bzl", "emit_action", "emits_whole_program")
 load("//ts/private/actions:format.bzl", "FORMAT_ATTR", "FormatConfigInfo", "format_action")
 load("//ts/private/actions:lint.bzl", "LintConfigInfo", "lint_action")
 load("//ts/private/actions:manifest.bzl", "manifest_action", "runtime_scope_inputs")
@@ -860,8 +860,11 @@ def compile_program(
     # oxc writes the declarations inside the JavaScript emit where a program
     # emits, and in a declarations-only emit of its own where it does not: a
     # program asks for its declarations without asking for its JavaScript.
-    oxc_emits_dts = oxc_declarations and emit
-    oxc_declares = oxc_declarations and not emit
+    # An emit that runs tsgo over the whole program writes the declarations
+    # with tsgo too, so oxc declares beside that emit rather than inside it:
+    # the writer a target names is the writer it gets.
+    oxc_emits_dts = oxc_declarations and emit and not emits_whole_program(es_modules, declared_module)
+    oxc_declares = oxc_declarations and not oxc_emits_dts
     tsgo_emits_dts = declarations and not oxc_emits_dts and not oxc_declares
     source_map = ctx.attr._source_map[BuildSettingInfo].value
     declaration_map = ctx.attr._declaration_map[BuildSettingInfo].value

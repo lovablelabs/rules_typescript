@@ -3,7 +3,7 @@ dependent's compile reads them, or on request through the output group."""
 
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@io_bazel_rules_go//go:def.bzl", "go_test")
-load("//ts:defs.bzl", "ts_compile", "ts_test")
+load("//ts:defs.bzl", "ts_compile", "ts_config", "ts_test")
 load(
     ":declarations_tests.bzl",
     "check_reads_the_dep_declarations_test",
@@ -12,6 +12,7 @@ load(
     "dependent_compiles_source_dep_test",
     "dependent_skips_source_implementations_test",
     "leaf_declares_on_demand_test",
+    "oxc_declares_beside_a_whole_program_emit_test",
     "oxc_declares_without_dependencies_test",
     "oxc_writer_rejects_js_srcs_test",
     "sources_writer_publishes_sources_test",
@@ -249,4 +250,32 @@ filegroup(
     name = "oxc_declares_lib_declarations",
     srcs = [":oxc_declares_lib"],
     output_group = "declarations",
+)
+
+# A program that declares a module emits its JavaScript with tsgo, which writes
+# a program's declarations alongside it. The target names the oxc writer, so
+# oxc declares beside that emit rather than tsgo inside it.
+ts_config(
+    name = "cjs_writer_config",
+    src = "cjs_writer.config.json",
+    module = "nodenext",
+)
+
+ts_compile(
+    name = "cjs_writer",
+    srcs = ["cjs_writer.ts"],
+    declaration_writer = "oxc",
+    emit = True,  # keep
+    tsconfig = ":cjs_writer_config",
+)
+
+oxc_declares_beside_a_whole_program_emit_test(
+    name = "oxc_declares_beside_a_whole_program_emit_test",
+    declaration = "cjs_writer.d.ts",
+    target_under_test = ":cjs_writer",
+)
+
+build_test(
+    name = "cjs_writer_builds_test",
+    targets = [":cjs_writer"],
 )
