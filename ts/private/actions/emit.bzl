@@ -10,6 +10,16 @@ load("//ts/private:toolchain.bzl", "get_tools_toolchain")
 load(":manifest.bzl", "runtime_scope_inputs")
 load(":tsgo.bzl", "add_overlays", "compiler_sources")
 
+def emits_whole_program(es_modules, declared_module):
+    """Whether a JavaScript emit of this shape runs tsgo over the whole program.
+
+    oxc keeps the module syntax it reads, so tsgo emits the kinds it cannot --
+    `commonjs` and the `node*` kinds, whose format is per-file -- and writes
+    that program's declarations with it. A target naming the oxc writer reads
+    this to declare beside such an emit rather than inside it.
+    """
+    return not es_modules and bool(declared_module)
+
 def emit_action(
         ctx,
         oxc,
@@ -49,7 +59,7 @@ def emit_action(
     # declarations-only emit under isolated declarations reads no dependency
     # and waits for none; every other shape needs tsgo's whole program.
     oxc_declares = declarations_only and isolated_declarations
-    full_program = not oxc_declares and (declarations_only or (not es_modules and bool(declared_module)))
+    full_program = not oxc_declares and (declarations_only or emits_whole_program(es_modules, declared_module))
     if full_program:
         args.add(tsconfig, format = "-tsconfig=%s")
         compiler_sources(args, program_inputs, chain, dep_dts, generated_srcs)

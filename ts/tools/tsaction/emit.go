@@ -210,14 +210,21 @@ func (e *emitConfig) tsgoEmit(groups map[string][]string, o oxcOptions) error {
 	if !e.declarationsOnly {
 		cmdline = append(cmdline, "--noCheck")
 	}
+	declaration := e.declarations || e.declarationsOnly
 	cmdline = append(cmdline,
 		"--noEmit", "false", "--emitDeclarationOnly", fmt.Sprint(e.declarationsOnly),
-		"--declaration", fmt.Sprint(e.declarations || e.declarationsOnly),
+		"--declaration", fmt.Sprint(declaration),
 		"--declarationMap", fmt.Sprint(e.declarationMap),
 		"--sourceMap", fmt.Sprint(e.sourceMap),
 		"--inlineSources", fmt.Sprint(e.sourceMap),
 		"--outDir", scratchOut, "--rootDir", rootDirFlag(root),
 	)
+	if !declaration {
+		// The tsconfig carries isolatedDeclarations for the check, which the
+		// option needs declaration beside (TS5069). This run writes no
+		// declaration, so it answers for neither.
+		cmdline = append(cmdline, "--isolatedDeclarations", "false")
+	}
 	if e.declarationsOnly {
 		cmdline = append(cmdline, "--noEmitOnError")
 		if e.checkers > 0 {

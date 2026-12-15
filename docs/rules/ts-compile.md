@@ -857,17 +857,21 @@ nor `typeRoots`), or the owning target's file named in `types`.
 ### Declarations without JavaScript
 
 `declaration_writer = "oxc"` writes a program's declarations whether or not it
-emits JavaScript. Where the program emits, oxc writes them inside that emit;
-where it does not, oxc writes them in a declarations-only emit of its own,
-`OxcDeclare`, whose inputs are the program's own sources and nothing else.
+emits JavaScript. oxc writes them inside the JavaScript emit where that emit is
+oxc's, and in a declarations-only emit of its own, `OxcDeclare`, where it is
+not: a program that emits nothing, and one whose `module` is a kind tsgo emits,
+whose JavaScript needs tsgo's whole program. Either way the declarations-only
+emit's inputs are the program's own sources and nothing else, and the tsgo emit
+beside it writes none.
 
 That is the point of the writer: a tsgo declarations-only emit reads its
 dependencies' declarations, so the emits of a closure run up its depth, while
 an oxc one reads no dependency and waits for none. Both require every export
 annotated, which is what isolated declarations check.
 
-A program with a JavaScript src keeps tsgo whichever writer it names, since
-isolated declarations cannot be set beside `allowJs` (`TS5053`).
+A program with a JavaScript src cannot name the oxc writer at all: isolated
+declarations cannot be set beside `allowJs` (`TS5053`), so analysis fails
+naming the `.js` files rather than changing the writer under the target.
 
 ### Publishing sources instead
 
