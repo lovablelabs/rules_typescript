@@ -859,10 +859,10 @@ nor `typeRoots`), or the owning target's file named in `types`.
 `declaration_writer = "oxc"` writes a program's declarations whether or not it
 emits JavaScript. oxc writes them inside the JavaScript emit where that emit is
 oxc's, and in a declarations-only emit of its own, `OxcDeclare`, where it is
-not: a program that emits nothing, and one whose emit runs tsgo over the whole
-program, which is what a program that declares a module in anything but ES
-modules needs. Either way the declarations-only emit's inputs are the program's
-own sources and nothing else, and the tsgo emit beside it writes none.
+not: a program that emits nothing, and one whose `module` is a kind tsgo emits,
+whose JavaScript needs tsgo's whole program. Either way the declarations-only
+emit's inputs are the program's own sources and nothing else, and the tsgo emit
+beside it writes none.
 
 That is the point of the writer: a tsgo declarations-only emit reads its
 dependencies' declarations, so the emits of a closure run up its depth, while

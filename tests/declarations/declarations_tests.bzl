@@ -389,3 +389,42 @@ oxc_declares_beside_a_whole_program_emit_test = analysistest.make(
     _oxc_declares_beside_a_whole_program_emit_impl,
     attrs = {"declaration": attr.string(mandatory = True)},
 )
+
+def _oxc_declares_inside_an_oxc_emit_impl(ctx):
+    env = analysistest.begin(ctx)
+    actions = analysistest.target_actions(env)
+
+    # The emit is oxc's, so it writes the declarations: one action, not two.
+    asserts.equals(
+        env,
+        None,
+        _action(env, "OxcDeclare", actions),
+        "the writer registers no declarations-only emit beside the JavaScript",
+    )
+    asserts.equals(
+        env,
+        None,
+        _action(env, "TsgoDeclare", actions),
+        "and no tsgo one",
+    )
+    emit = _action(env, "TsEmit", actions)
+    asserts.true(env, emit != None, "the JavaScript emit runs")
+    if emit != None:
+        asserts.true(
+            env,
+            len([a for a in emit.argv if a.startswith("-oxc=")]) == 1,
+            "with oxc",
+        )
+        asserts.true(env, "-declarations" in emit.argv, "and writes the declarations")
+        asserts.true(
+            env,
+            ctx.attr.declaration in [_rel(f) for f in emit.outputs.to_list()],
+            "as an output of its own",
+        )
+
+    return analysistest.end(env)
+
+oxc_declares_inside_an_oxc_emit_test = analysistest.make(
+    _oxc_declares_inside_an_oxc_emit_impl,
+    attrs = {"declaration": attr.string(mandatory = True)},
+)

@@ -13,9 +13,10 @@ load(":tsgo.bzl", "add_overlays", "compiler_sources")
 def emits_whole_program(es_modules, declared_module):
     """Whether a JavaScript emit of this shape runs tsgo over the whole program.
 
-    tsgo emits a program that declares a module in anything but ES modules, and
-    writes that program's declarations with it. A target naming the oxc writer
-    reads this to declare beside such an emit rather than inside it.
+    oxc keeps the module syntax it reads, so tsgo emits the kinds it cannot --
+    `commonjs` and the `node*` kinds, whose format is per-file -- and writes
+    that program's declarations with it. A target naming the oxc writer reads
+    this to declare beside such an emit rather than inside it.
     """
     return not es_modules and bool(declared_module)
 

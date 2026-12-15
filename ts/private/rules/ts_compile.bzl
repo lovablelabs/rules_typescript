@@ -860,9 +860,10 @@ def compile_program(
     # oxc writes the declarations inside the JavaScript emit where a program
     # emits, and in a declarations-only emit of its own where it does not: a
     # program asks for its declarations without asking for its JavaScript.
-    # An emit that runs tsgo over the whole program writes the declarations
-    # with tsgo too, so oxc declares beside that emit rather than inside it:
-    # the writer a target names is the writer it gets.
+    # An emit tsgo runs over the whole program, which a module kind oxc cannot
+    # emit needs, writes the declarations with tsgo too, so oxc declares beside
+    # that emit rather than inside it: the writer a target names is the writer
+    # it gets.
     oxc_emits_dts = oxc_declarations and emit and not emits_whole_program(es_modules, declared_module)
     oxc_declares = oxc_declarations and not oxc_emits_dts
     tsgo_emits_dts = declarations and not oxc_emits_dts and not oxc_declares

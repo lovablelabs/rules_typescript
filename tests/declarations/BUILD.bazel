@@ -13,6 +13,7 @@ load(
     "dependent_skips_source_implementations_test",
     "leaf_declares_on_demand_test",
     "oxc_declares_beside_a_whole_program_emit_test",
+    "oxc_declares_inside_an_oxc_emit_test",
     "oxc_declares_without_dependencies_test",
     "oxc_writer_rejects_js_srcs_test",
     "sources_writer_publishes_sources_test",
@@ -278,4 +279,24 @@ oxc_declares_beside_a_whole_program_emit_test(
 build_test(
     name = "cjs_writer_builds_test",
     targets = [":cjs_writer"],
+)
+
+# The emit is oxc's where the program declares no module tsgo emits, so the
+# declarations come out of that emit rather than an action beside it.
+ts_compile(
+    name = "esm_writer",
+    srcs = ["esm_writer.ts"],
+    declaration_writer = "oxc",
+    emit = True,  # keep
+)
+
+oxc_declares_inside_an_oxc_emit_test(
+    name = "oxc_declares_inside_an_oxc_emit_test",
+    declaration = "esm_writer.d.ts",
+    target_under_test = ":esm_writer",
+)
+
+build_test(
+    name = "esm_writer_builds_test",
+    targets = [":esm_writer"],
 )
