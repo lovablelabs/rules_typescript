@@ -13,10 +13,6 @@ declaration of a name wins over another module's, and any other repeat fails.
 """
 
 load("@rules_nodejs//nodejs:repositories.bzl", "nodejs_repositories")
-
-# rules_nodejs's own extension reads these two; they have no public entry point.
-load("@rules_nodejs//nodejs/private:fetch_node_repositories.bzl", "fetch_node_repositories")
-load("@rules_nodejs//nodejs/private:node_versions.bzl", "NODE_VERSIONS")
 load("//platforms:platforms.bzl", "PLATFORMS", "constraints")
 load(":runtime.bzl", "NODE_PLATFORMS")
 
@@ -92,6 +88,41 @@ def _node_version(module_ctx, tag):
         fail("ts.node_runtime(name = \"{}\"): \"{}\" is not a full Node version. Did you mean node_version = \"<major>.<minor>.<patch>\", such as \"26.15.0\", or an .nvmrc holding one?".format(tag.name, version))
     return version
 
+# The nodejs.org archive of each platform in NODE_PLATFORMS, after
+# "node-v<version>-".
+_NODE_ARCHIVES = {
+    "darwin_amd64": "darwin-x64.tar.gz",
+    "darwin_arm64": "darwin-arm64.tar.gz",
+    "linux_amd64": "linux-x64.tar.xz",
+    "linux_arm64": "linux-arm64.tar.xz",
+    "windows_amd64": "win-x64.zip",
+}
+
+def _node_release(module_ctx, name, version):
+    """The release's archives, as nodejs_repositories' node_repositories.
+
+    Read from the release's SHASUMS256.txt on nodejs.org, so any version takes
+    the same path, and the archive of every platform in NODE_PLATFORMS must
+    be listed.
+    """
+    url = "https://nodejs.org/dist/v{}/SHASUMS256.txt".format(version)
+    output = "node-{}-SHASUMS256.txt".format(version)
+    if not module_ctx.download(url = url, output = output).success:
+        fail("ts.node_runtime(name = \"{}\"): could not download {}. Did you mean a released Node version?".format(name, url))
+    sums = {}
+    for line in module_ctx.read(output).splitlines():
+        sha, _, filename = line.strip().partition("  ")
+        if filename:
+            sums[filename] = sha
+    release = {}
+    for platform in NODE_PLATFORMS:
+        filename = "node-v{}-{}".format(version, _NODE_ARCHIVES[platform])
+        if filename not in sums:
+            fail("ts.node_runtime(name = \"{}\"): {} lists no {}, so Node {} has no {} release.".format(name, url, filename, version, platform))
+        strip_prefix = filename.removesuffix(".tar.gz").removesuffix(".tar.xz").removesuffix(".zip")
+        release["{}-{}".format(version, platform)] = [filename, strip_prefix, sums[filename]]
+    return release
+
 def declare_js_runtimes(module_ctx, reserved):
     """Creates the repositories every node_runtime and js_runtime tag declares.
 
@@ -100,8 +131,8 @@ def declare_js_runtimes(module_ctx, reserved):
       reserved: Repository names the extension creates otherwise.
 
     Returns:
-      Whether every repository is reproducible from the module graph alone: a
-      Node version missing from rules_nodejs's table has its hashes downloaded.
+      Whether every repository is reproducible from the module graph alone:
+      false once a node_runtime tag reads its hashes from nodejs.org.
     """
     chosen = {}
     for mod in module_ctx.modules:
@@ -117,7 +148,7 @@ def declare_js_runtimes(module_ctx, reserved):
                 chosen[tag.name] = struct(kind = kind, tag = tag, root = mod.is_root, module = mod.name)
 
     reproducible = True
-    hashes = {}
+    releases = {}
     for name in sorted(chosen):
         entry = chosen[name]
         tag = entry.tag
@@ -131,12 +162,9 @@ def declare_js_runtimes(module_ctx, reserved):
             runtime_name = tag.runtime_name
         else:
             version = _node_version(module_ctx, tag)
-            table = NODE_VERSIONS.get(version)
-            if not table:
-                if version not in hashes:
-                    hashes[version] = fetch_node_repositories(module_ctx, version)
-                    reproducible = False
-                table = hashes[version]
+            if version not in releases:
+                releases[version] = _node_release(module_ctx, name, version)
+                reproducible = False
             binaries = {}
             for platform in NODE_PLATFORMS:
                 repo = "{}_{}".format(name, platform)
@@ -144,7 +172,7 @@ def declare_js_runtimes(module_ctx, reserved):
                     name = repo,
                     platform = platform,
                     node_version = version,
-                    node_repositories = table,
+                    node_repositories = releases[version],
                 )
 
                 # The hub sees its sibling repositories by their names.
@@ -177,8 +205,8 @@ node_runtime_tag = tag_class(
     doc = """A Node runtime by name, from the nodejs.org release of one version.
 
 The release is fetched with rules_nodejs for every platform rules_typescript
-supports. A version rules_nodejs's table lacks has its hashes read once from
-the release's SHASUMS256.txt, which MODULE.bazel.lock then records.
+supports. Its hashes are read once from the release's SHASUMS256.txt on
+nodejs.org, which MODULE.bazel.lock then records.
 
     ts = use_extension("@rules_typescript//ts:extensions.bzl", "ts")
     ts.node_runtime(name = "node26", node_version_from_nvmrc = "//infra:.nvmrc")

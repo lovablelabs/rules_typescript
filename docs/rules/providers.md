@@ -403,9 +403,8 @@ A runtime name is global, since it is a value of one flag. The root module's
 declaration of a name wins over another module's; any other name declared
 twice fails, naming both modules.
 
-A version rules_nodejs's table does not know yet has its hashes read once from
-the release's `SHASUMS256.txt` on nodejs.org; `MODULE.bazel.lock` records
-them, as it does for rules_nodejs's own `node.toolchain`.
+`ts.node_runtime` reads a release's hashes once from its `SHASUMS256.txt` on
+nodejs.org, whatever the version, and `MODULE.bazel.lock` records them.
 
 A program whose configuration names a runtime no registered toolchain matches
 on the target platform fails analysis, whether its own `js_runtime` names it,

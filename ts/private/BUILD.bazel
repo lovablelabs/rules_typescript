@@ -152,8 +152,6 @@ bzl_library(
         ":runtime",
         "//platforms",
         "@rules_nodejs//nodejs:repositories",
-        "@rules_nodejs//nodejs/private:fetch_node_repositories",
-        "@rules_nodejs//nodejs/private:node_versions",
     ],
 )
 
