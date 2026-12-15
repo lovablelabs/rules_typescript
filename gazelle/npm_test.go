@@ -778,3 +778,52 @@ func TestLoadNpmLock_NoLockfile(t *testing.T) {
 		t.Errorf("loadNpmLock = %v, want an error", l)
 	}
 }
+
+// pnpm 12 writes a first document that locks pnpm itself; only the last
+// document is the dependency graph.
+func TestPnpmSection_SkipsThePnpmDocument(t *testing.T) {
+	const pnpmDocument = `---
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    configDependencies: {}
+    packageManagerDependencies:
+      pnpm:
+        specifier: 12.29.0
+        version: 12.29.0
+
+packages:
+
+  pnpm@12.29.0:
+    resolution: {integrity: sha512-pnpm}
+
+snapshots:
+
+  pnpm@12.29.0: {}
+
+---
+`
+	const lock = `lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    dependencies:
+      zod:
+        specifier: ^3.0.0
+        version: 3.24.2
+
+packages:
+
+  zod@3.24.2: {}
+`
+	lines := strings.Split(pnpmDocument+lock, "\n")
+	if got, want := parsePnpmLockNames(lines), map[string]bool{"zod": true}; !reflect.DeepEqual(got, want) {
+		t.Errorf("parsePnpmLockNames = %v, want %v", got, want)
+	}
+	if got := parsePnpmImporters(lines)[""].deps; got["zod"] != "3.24.2" || len(got) != 1 {
+		t.Errorf("root deps %v, want only zod", got)
+	}
+}

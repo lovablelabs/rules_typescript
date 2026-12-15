@@ -154,6 +154,18 @@ def _parse_inline_resolution(value):
             result[rk.strip()] = rv.strip().strip("'\"")
     return result
 
+def _lockfile_lines(content):
+    """The lines of the lockfile's last YAML document.
+
+    pnpm 12 opens the lockfile with a `---` document that locks pnpm itself;
+    the dependency graph is the last document.
+    """
+    lines = content.split("\n")
+    for idx in range(len(lines) - 1, -1, -1):
+        if lines[idx].rstrip() == "---":
+            return lines[idx + 1:]
+    return lines
+
 def _find_lockfile_version(lines):
     """Scans lines for lockfileVersion and returns it as a string."""
     for line in lines:
@@ -371,7 +383,7 @@ def _parse_pnpm_lock(content):
             },
         }
     """
-    lines = content.split("\n")
+    lines = _lockfile_lines(content)
     lockfile_version = _find_lockfile_version(lines)
     packages = {}
 
@@ -601,7 +613,7 @@ def _parse_importers(content):
             }},
         }
     """
-    lines = content.split("\n")
+    lines = _lockfile_lines(content)
     importers_start = _find_importers_start(lines)
     result = {"links": {}, "aliases": {}, "importers": {}}
     if importers_start == -1:
@@ -717,7 +729,7 @@ def _parse_patched_dependencies(content):
     An entry whose hash is missing maps to "", which callers must read as
     "patched, but nothing to verify the patch file against".
     """
-    lines = content.split("\n")
+    lines = _lockfile_lines(content)
     start = _find_patched_dependencies_start(lines)
     if start == -1:
         return {}
