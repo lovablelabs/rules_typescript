@@ -154,6 +154,13 @@ func pnpmLinksAndAliases(importers map[string]*pnpmImporter,
 // entries are shaped like package keys, so a reader that scanned the file for
 // `specifier:`/`version:` pairs or for `name@version` keys would pull both in.
 func pnpmSection(lines []string, name string) ([]string, bool) {
+	// pnpm 12 opens the lockfile with a `---` document that locks pnpm itself; the graph is the last document.
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.TrimRight(lines[i], " \t\r") == "---" {
+			lines = lines[i+1:]
+			break
+		}
+	}
 	header := name + ":"
 	for i, line := range lines {
 		if strings.TrimRight(line, " \t\r") != header {

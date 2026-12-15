@@ -146,6 +146,44 @@ snapshots:
   react@19.2.4: {}
 """
 
+# The first document pnpm 12 writes for a project that pins pnpm: it locks pnpm
+# itself, with its own importers:, packages: and snapshots: headers.
+_PNPM_DOCUMENT = """---
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    configDependencies: {}
+    packageManagerDependencies:
+      pnpm:
+        specifier: 12.29.0
+        version: 12.29.0
+
+packages:
+
+  pnpm@12.29.0:
+    resolution: {integrity: sha512-pnpm==}
+
+snapshots:
+
+  pnpm@12.29.0: {}
+
+---
+"""
+
+def _pnpm_document_is_skipped_test(ctx):
+    env = unittest.begin(ctx)
+
+    content = _PNPM_DOCUMENT + _LOCKFILE
+    asserts.equals(env, parse_pnpm_lock(_LOCKFILE), parse_pnpm_lock(content))
+    asserts.equals(env, parse_importers(_LOCKFILE), parse_importers(content))
+    asserts.equals(env, parse_patched_dependencies(_LOCKFILE), parse_patched_dependencies(content))
+
+    return unittest.end(env)
+
+pnpm_document_is_skipped_test = unittest.make(_pnpm_document_is_skipped_test)
+
 def _catalogs_are_not_importers_test(ctx):
     env = unittest.begin(ctx)
     importers = parse_importers(_LOCKFILE)
@@ -1125,6 +1163,7 @@ def parser_test_suite(name):
     unittest.suite(
         name,
         catalogs_are_not_importers_test,
+        pnpm_document_is_skipped_test,
         alias_values_are_snapshot_ids_test,
         catalogs_and_overrides_are_not_packages_test,
         platform_constraints_are_read_test,
