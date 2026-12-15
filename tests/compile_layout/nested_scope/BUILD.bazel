@@ -87,7 +87,7 @@ action_lines_test(
         "npm_binding_sets",
         "npm_contexts",
     ],
-    output_suffix = ".json",
+    output_suffix = ".runtime.json",
     target_under_test = ":scoped_test",
 )
 

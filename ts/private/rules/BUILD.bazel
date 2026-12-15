@@ -22,6 +22,7 @@ bzl_library(
     srcs = ["ts_compile.bzl"],
     deps = [
         "//ts/private:node_modules",
+        "//ts/private:owner_records",
         "//ts/private:providers",
         "//ts/private:runtime",
         "//ts/private:toolchain",

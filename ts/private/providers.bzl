@@ -105,6 +105,10 @@ store; a workspace member's hub view forwards the member's.
                   "module imports. Prior records may omit it. " +
                   "An npm package's declarations reach a " +
                   "consumer through `npm_files`, not through a record.",
+        "owner_record_files": "depset of File: the <name>.owner.json of each record in `owners` that " +
+                              "has one, the record's modules, package scopes, links and npm lookups for " +
+                              "consumers that read them at execution (owner_records.bzl). A TsInfo " +
+                              "built before these files may omit the field.",
     },
 )
 
@@ -137,17 +141,20 @@ def ts_info(
         npm_view_files = _EMPTY,
         label = None,
         source_files = None,
-        generated_inputs = None):
+        generated_inputs = None,
+        write_owner_record = None):
     """A TsInfo for a target without first-party deps: each closure it
-    leaves unsaid is the direct set, and `label` makes it the one owner."""
+    leaves unsaid is the direct set, and `label` makes it the one owner.
+    `write_owner_record`, given the record, returns its owner record file."""
     owners = _EMPTY
+    owner_record_files = _EMPTY
     if label:
         # Generated trees publish a canonical subtree; analysis cannot enumerate their modules.
         runtime_files = depset(
             [file for file in data.to_list() if file.extension == "json"],
             transitive = [js, runtime_sources],
         ).to_list()
-        owners = depset([struct(
+        record = struct(
             label = label_text(label),
             files = depset(transitive = [sources, declarations, data]),
             declarations = declarations,
@@ -156,7 +163,10 @@ def ts_info(
             importers = (),
             source_files = source_files,
             generated_inputs = generated_inputs,
-        )])
+        )
+        owners = depset([record])
+        if write_owner_record:
+            owner_record_files = depset([write_owner_record(record)])
     return TsInfo(
         js = js,
         js_maps = js_maps,
@@ -176,6 +186,7 @@ def ts_info(
         npm_files = npm_files,
         npm_view_files = npm_view_files,
         owners = owners,
+        owner_record_files = owner_record_files,
     )
 
 TsTestRunnerInfo = provider(

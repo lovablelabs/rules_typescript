@@ -87,6 +87,7 @@ When node_modules is set, ts_codegen automatically sets:
   TS_CODEGEN_NODE_MODULES → same path (for scripts that fork child processes)
 """
 
+load("//ts/private:owner_records.bzl", "write_owner_record")
 load(
     "//ts/private:providers.bzl",
     "NodeModulesInfo",
@@ -217,6 +218,7 @@ def _ts_codegen_impl(ctx):
             label = ctx.label,
             source_files = depset(),
             generated_inputs = declarations,
+            write_owner_record = lambda record: write_owner_record(ctx, record),
         ),
     ]
 

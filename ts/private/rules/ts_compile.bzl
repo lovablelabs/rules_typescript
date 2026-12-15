@@ -65,6 +65,7 @@ over the same attributes.
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("//ts/private:node_modules.bzl", "importer_chain", "importer_linking", "npm_closure", "npm_hoist_links")
+load("//ts/private:owner_records.bzl", "write_owner_record")
 load(
     "//ts/private:providers.bzl",
     "NodeModulesInfo",
@@ -621,6 +622,7 @@ def compile_program(
     npm_links = {}
     direct_labels = []
     owner_sets = []
+    owner_record_sets = []
     held_as_sources = {}
     overlays = {}
     dep_manifests = []
@@ -655,6 +657,7 @@ def compile_program(
         dep_npm_view_sets.append(getattr(info, "npm_view_files", None))
         direct_labels.append(label_text(dep.label))
         owner_sets.append(info.owners)
+        owner_record_sets.append(getattr(info, "owner_record_files", depset()))
         if _encloses(dep.label, ctx.label):
             directory = _bin_dir(ctx, dep.label)
             overlays[directory] = directory[len(ctx.bin_dir.path) + 1:]
@@ -1248,33 +1251,32 @@ def compile_program(
         src if src.is_source else data_sources.get(src, src)
         for src in data_srcs
     ] + as_built + type_inputs + package_scopes
-    owners = depset(
-        [struct(
-            label = label_text(ctx.label),
-            files = depset(
-                check_srcs + dts_outputs + published_dts + declaration_links + data_staged + as_built + type_inputs + package_scopes,
-            ),
-            source_files = depset([file for file in editor_inputs if file.is_source], order = "postorder"),
-            generated_inputs = depset([file for file in editor_inputs if not file.is_source], order = "postorder"),
-            declarations = direct_dts,
-            # Borrowed declarations stay at source paths, so consumers without the as-built manifest need the original scope.
-            # A program that declares publishes its declarations; one that does
-            # not publishes the sources a dependent compiles instead, whether or
-            # not it emits JavaScript -- emitted .js alone leaves a dependent's
-            # import at an implicit any (TS7016).
-            type_inputs = depset(type_inputs + package_scopes, transitive = [direct_dts if declarations else depset(check_srcs)], order = "postorder"),
-            runtime_files = tuple(runtime_files.items()),
-            declaration_files = tuple(declaration_files.items()),
-            canonical_links = tuple(canonical_links),
-            asset_files = tuple(asset_files),
-            runtime_scopes = scope_pairs,
-            scope_manifest = manifest if replaced_scope else None,
-            replaced_scope = replaced_scope,
-            importers = tuple(own_importers),
-            npm_bindings = tuple({(selected.name, selected.link.link, selected.link.store.tree): True for selected in lookup_npm}),
-        )],
-        transitive = owner_sets,
+    own_record = struct(
+        label = label_text(ctx.label),
+        files = depset(
+            check_srcs + dts_outputs + published_dts + declaration_links + data_staged + as_built + type_inputs + package_scopes,
+        ),
+        source_files = depset([file for file in editor_inputs if file.is_source], order = "postorder"),
+        generated_inputs = depset([file for file in editor_inputs if not file.is_source], order = "postorder"),
+        declarations = direct_dts,
+        # Borrowed declarations stay at source paths, so consumers without the as-built manifest need the original scope.
+        # A program that declares publishes its declarations; one that does
+        # not publishes the sources a dependent compiles instead, whether or
+        # not it emits JavaScript -- emitted .js alone leaves a dependent's
+        # import at an implicit any (TS7016).
+        type_inputs = depset(type_inputs + package_scopes, transitive = [direct_dts if declarations else depset(check_srcs)], order = "postorder"),
+        runtime_files = tuple(runtime_files.items()),
+        declaration_files = tuple(declaration_files.items()),
+        canonical_links = tuple(canonical_links),
+        asset_files = tuple(asset_files),
+        runtime_scopes = scope_pairs,
+        scope_manifest = manifest if replaced_scope else None,
+        replaced_scope = replaced_scope,
+        importers = tuple(own_importers),
+        npm_bindings = tuple({(selected.name, selected.link.link, selected.link.store.tree): True for selected in lookup_npm}),
     )
+    owners = depset([own_record], transitive = owner_sets)
+    owner_record_files = depset([write_owner_record(ctx, own_record)], transitive = owner_record_sets)
 
     # tsc reads a JSON src on its own: an import resolves to it, and the nearest
     # package.json decides a module's format and the package's own name.
@@ -1610,6 +1612,7 @@ def compile_program(
         npm_files = npm_files,
         npm_view_files = npm_view_files,
         owners = owners,
+        owner_record_files = owner_record_files,
     )
 
     output_groups = {}
