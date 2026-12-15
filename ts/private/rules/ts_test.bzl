@@ -79,6 +79,32 @@ def _package_sources(ctx, program, runtime_path):
         if source not in replaced
     ])]
 
+def _short_path(file):
+    return file.short_path
+
+def _npm_context_lists(ctx, program, runtime_infos, runtime_js, runtime_sources, runtime_data_sets):
+    """The lists a vitest launcher derives the test's npm contexts from: (owner records list, live files list, owner records).
+
+    The live Files are what _runtime_demands admits, by exec path: "m" for a module File, which
+    the launcher reads through the records' canonical links, "d" for runtime sources and data.
+    Both lists expand at execution.
+    """
+    records = depset(transitive = [getattr(info, "owner_record_files", depset()) for info in runtime_infos])
+    records_list = ctx.actions.declare_file(ctx.label.name + "_owner_records.txt")
+    args = ctx.actions.args()
+    args.set_param_file_format("multiline")
+    args.add_all(records, map_each = _short_path)
+    ctx.actions.write(records_list, args)
+
+    live_list = ctx.actions.declare_file(ctx.label.name + "_live_files.txt")
+    args = ctx.actions.args()
+    args.set_param_file_format("multiline")
+    modules = program.runtime_inputs.values() + [file for file in ctx.files.data if is_javascript(file) and file.is_source]
+    args.add_all(depset(modules, transitive = [runtime_js]), format_each = "m %s", expand_directories = False)
+    args.add_all(depset(transitive = [runtime_sources] + runtime_data_sets), format_each = "d %s", expand_directories = False)
+    ctx.actions.write(live_list, args)
+    return records_list, live_list, records
+
 def _chain(ctx, program):
     return struct(
         dirs = [importer.dir for importer in program.importers],
@@ -484,7 +510,13 @@ def _ts_test_impl(ctx):
 
     section = dict(launched.section)
     context_inputs = []
-    if launched.mode in ["node", "node_test", "vitest"]:
+    owner_records = depset()
+    if launched.mode == "vitest":
+        records_list, live_list, owner_records = _npm_context_lists(ctx, program, runtime_infos, runtime_js, runtime_sources, runtime_data_sets)
+        section["owner_records"] = rlocation_path(ctx, records_list)
+        section["live_files"] = rlocation_path(ctx, live_list)
+        context_inputs = [records_list, live_list]
+    elif launched.mode in ["node", "node_test"]:
         available = {path: file for file, path in ordinary.items()} | dict(demanded)
         contexts, binding_sets, context_inputs = runtime_npm_contexts(ctx, struct(owners = owner_sets), module_paths, available, links)
         if contexts:
@@ -513,7 +545,7 @@ def _ts_test_impl(ctx):
     runfiles = ctx.runfiles(
         files = files,
         transitive_files = depset(
-            transitive = [launched.transitive_files, chain.npm_files, config_npm_files] + [target[DefaultInfo].files for target in whole_config_importers] + [info.npm_files for info in data_infos] + package_sources,
+            transitive = [launched.transitive_files, chain.npm_files, config_npm_files, owner_records] + [target[DefaultInfo].files for target in whole_config_importers] + [info.npm_files for info in data_infos] + package_sources,
         ),
         symlinks = _layout_data(ctx, program.layout, [file for file in ctx.files.data if file not in data_outputs]) | launched.symlinks,
     )

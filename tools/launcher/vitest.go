@@ -95,6 +95,11 @@ func planVitest(
 	if err := stageFiles(r, tree, v.Stage); err != nil {
 		return nil, err
 	}
+	if v.OwnerRecords != "" {
+		if v.NpmContexts, v.NpmBindings, err = ownerNpmContexts(r, cfg.Workspace, v.OwnerRecords, v.LiveFiles); err != nil {
+			return nil, err
+		}
+	}
 	if err := placeNpmContexts(r, v.NpmContexts, v.NpmBindings, cfg.RuntimeModules); err != nil {
 		return nil, err
 	}
