@@ -1075,15 +1075,14 @@ def compile_program(
             runtime_files[source] = runtime
     runtime_files.update({src: outputs[0] for src, outputs in emitted.items()})
     linked_modules = []
-
-    # A dependency record holds a mapping only for a runtime File its own target produced (ts-compile.md, Sources).
-    held_mappings = {
-        (source, runtime): True
-        for record in dependency_owners
-        for source, runtime in getattr(record, "runtime_files", ())
-        if label_text(runtime.owner) == _record_label(record)
-    }
     if layout.moved:
+        # A dependency record holds a mapping only for a runtime File its own target produced (ts-compile.md, Sources).
+        held_mappings = {}
+        for record in dependency_owners:
+            label = _record_label(record)
+            for source, runtime in getattr(record, "runtime_files", ()):
+                if label_text(runtime.owner) == label:
+                    held_mappings[(source, runtime)] = True
         placement_links = runtime_links(dependency_owners + [struct(canonical_links = tuple(canonical_links))])
         occupied = {file.path: canonical_runtime_file(file, placement_links) for file in runtime_sources + js_outputs + js_passthrough + data_staged + dts_outputs + published_dts}
         runtime_pairs = dependency_pairs + [(src, input_canonical[src]) for src in js_srcs if input_canonical[src] in known_publications]
