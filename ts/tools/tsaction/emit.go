@@ -17,7 +17,7 @@ import (
 
 type emitConfig struct {
 	options, tsconfig, scratch, outDir string
-	oxc, tsgo                          string
+	oxc, tsgo, modulePairs             string
 	roots, sources, importers          stringList
 	inherited                          stringList
 	overlays, manifests, runtimeScopes stringList
@@ -48,7 +48,8 @@ func runEmit(args []string) error {
 	flags.Var(&e.manifests, "manifest",
 		"such a dep's package.json as built, laid at its package's "+
 			"package.json over the src (repeatable)")
-	flags.Var(&e.runtimeScopes, "runtime_scope", "a package scope and its declared runtime targets as JSON (repeatable)")
+	flags.Var(&e.runtimeScopes, "runtime_scope", "a package scope, its placed copy and the scope's short path and repository as JSON (repeatable)")
+	flags.StringVar(&e.modulePairs, "module_pairs", "", "the module pairs list the runtime scopes are checked against")
 	flags.StringVar(&e.scratch, "scratch", "",
 		"where the program root and tsgo's outDir go, removed after")
 	flags.StringVar(&e.outDir, "out_dir", "",
@@ -109,7 +110,7 @@ func runEmit(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := validateRuntimeScopes(e.runtimeScopes); err != nil {
+	if err := validateRuntimeScopes(e.runtimeScopes, e.modulePairs); err != nil {
 		return err
 	}
 	if oxcEmits {

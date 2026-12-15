@@ -393,11 +393,12 @@ func TestIncompatibleRuntimeScopeStopsBothEmittersBeforePublication(t *testing.T
 			e := newEmitRoot(t, module)
 			writeFile(t, "pkg/package.json", `{"imports":{"#value":"./value.ts"}}`)
 			writeFile(t, binDir+"/pkg/package.json", `{"imports":{"#value":"./value.ts"}}`)
-			check, err := json.Marshal(runtimeScopeCheck{Source: "pkg/package.json", Runtime: binDir + "/pkg/package.json", Targets: []runtimeTarget{{"./value.ts", "./value.js"}}})
+			check, err := json.Marshal(runtimeScopeCheck{Source: "pkg/package.json", Runtime: binDir + "/pkg/package.json", Scope: "pkg/package.json"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = runEmit(e.args("-root=pkg", "-runtime_scope="+string(check), "pkg/src/a.ts"))
+			pairs := scopeModulePairs(t, "pkg/package.json", binDir+"/pkg/package.json", []runtimeTarget{{"./value.ts", "./value.js"}})
+			err = runEmit(e.args("-root=pkg", "-runtime_scope="+string(check), "-module_pairs="+pairs, "pkg/src/a.ts"))
 			if err == nil || !strings.Contains(err.Error(), "needs \"./value.js\"") {
 				t.Fatalf("error = %v", err)
 			}

@@ -108,10 +108,10 @@ def add_overlays(args, overlays):
     for values, map_each in overlays:
         args.add_all(values, map_each = map_each, format_each = "-overlay=%s")
 
-def program_inputs(tsconfig, srcs, chain, dep_dts, npm_files, extra = [], tool_files = depset()):
+def program_inputs(tsconfig, srcs, chain, dep_dts, npm_files, extra = [], tool_files = depset(), scope_inputs = depset()):
     return depset(
         srcs + ([tsconfig] if tsconfig else []) + chain + extra,
-        transitive = [dep_dts, npm_files, tool_files],
+        transitive = [dep_dts, npm_files, tool_files, scope_inputs],
     )
 
 def _run_tsgo(ctx, run_args, inputs, outputs, mnemonic, checkers, tools = []):
@@ -244,8 +244,9 @@ def tsgo_check(
             chain,
             dep_dts,
             npm_files,
-            [ownership] + scope_inputs,
+            [ownership],
             tool_files = tool_files,
+            scope_inputs = scope_inputs,
         ),
         [stamp],
         "TsgoCheck",

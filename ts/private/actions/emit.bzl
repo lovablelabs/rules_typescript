@@ -82,11 +82,11 @@ def emit_action(
     scope_inputs = runtime_scope_inputs(args, runtime_scopes)
     args.add_all(srcs)
     if not full_program:
-        inputs = depset(srcs + [options_file] + scope_inputs)
+        inputs = depset(srcs + [options_file], transitive = [scope_inputs])
     else:
         inputs = depset(
-            program_inputs + [options_file, tsconfig] + chain + scope_inputs,
-            transitive = [dep_dts, npm_files, tsgo.files],
+            program_inputs + [options_file, tsconfig] + chain,
+            transitive = [dep_dts, npm_files, tsgo.files, scope_inputs],
         )
     tools = [oxc.oxc_binary] if oxc_emits else []
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -304,6 +305,18 @@ func TestRuntimeScopeTargetsCannotNameUnpublishedSourceRepresentations(t *testin
 	}
 }
 
+// scopeModulePairs writes a module pairs list whose own pairs give a scope placed at destination the targets.
+func scopeModulePairs(t *testing.T, scope, destination string, targets []runtimeTarget) string {
+	t.Helper()
+	var lines strings.Builder
+	for _, target := range targets {
+		fmt.Fprintf(&lines, "p %s\t\t%s\n", path.Join(path.Dir(scope), target.Source), path.Join(path.Dir(destination), target.Runtime))
+	}
+	list := filepath.Join(t.TempDir(), "module_pairs.txt")
+	writeFile(t, list, lines.String())
+	return list
+}
+
 func TestReusedScopeMustPreserveKnownRuntimeTargetsAndFormat(t *testing.T) {
 	if err := stamp([]string{"-stamp=" + filepath.Join(t.TempDir(), "empty.check")}); err == nil {
 		t.Fatal("stamp accepted no command and no validation obligation")
@@ -339,7 +352,8 @@ func TestReusedScopeMustPreserveKnownRuntimeTargetsAndFormat(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := t.TempDir()
-			check := runtimeScopeCheck{Source: filepath.Join(root, "source.json"), Runtime: filepath.Join(root, "runtime.json"), Targets: []runtimeTarget{{"./built.ts", "./built.js"}, {"./raw.ts", "./raw.ts"}}}
+			check := runtimeScopeCheck{Source: filepath.Join(root, "source.json"), Runtime: filepath.Join(root, "runtime", "package.json"), Scope: "pkg/package.json"}
+			pairs := scopeModulePairs(t, check.Scope, check.Runtime, []runtimeTarget{{"./built.ts", "./built.js"}, {"./raw.ts", "./raw.ts"}})
 			source := c.source
 			if source == "" {
 				source = `{"name":"scope","imports":{"#built":"./built.ts","#native":"./raw.ts","#other":"./other.ts"}}`
@@ -351,7 +365,7 @@ func TestReusedScopeMustPreserveKnownRuntimeTargetsAndFormat(t *testing.T) {
 				t.Fatal(err)
 			}
 			stampPath := filepath.Join(root, "scope.check")
-			err = stamp([]string{"-stamp=" + stampPath, "-runtime_scope=" + string(encoded)})
+			err = stamp([]string{"-stamp=" + stampPath, "-runtime_scope=" + string(encoded), "-module_pairs=" + pairs})
 			if c.wantErr == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -427,7 +441,7 @@ func TestPublicationTargetsFollowExactMixedRootOutputs(t *testing.T) {
 					t.Fatalf("browser lookup %q = %v, present=%v; want %v", key, got, exists, want)
 				}
 			}
-			if err := validateRuntimeScope(runtimeScopeCheck{Source: source, Runtime: output, Targets: runtime}); err != nil {
+			if err := validateRuntimeScope(runtimeScopeCheck{Source: source, Runtime: output}, runtime); err != nil {
 				t.Fatalf("scope validation rejected the browser projection: %v", err)
 			}
 		})
@@ -452,7 +466,7 @@ func TestPublicationTargetsFollowExactMixedRootOutputs(t *testing.T) {
 				}
 			}
 			writeFile(t, output, `{"browser":{"./app/index.js":false}}`)
-			if err := validateRuntimeScope(runtimeScopeCheck{Source: source, Runtime: output, Targets: runtime}); err == nil || !strings.Contains(err.Error(), "browser key collision") {
+			if err := validateRuntimeScope(runtimeScopeCheck{Source: source, Runtime: output}, runtime); err == nil || !strings.Contains(err.Error(), "browser key collision") {
 				t.Fatalf("scope validation accepted projected collision: %v", err)
 			}
 		})
