@@ -403,8 +403,14 @@ A runtime name is global, since it is a value of one flag. The root module's
 declaration of a name wins over another module's; any other name declared
 twice fails, naming both modules.
 
-`ts.node_runtime` reads a release's hashes once from its `SHASUMS256.txt` on
-nodejs.org, whatever the version, and `MODULE.bazel.lock` records them.
+`ts.node_runtime` reads a release's hashes from its `SHASUMS256.txt` on
+nodejs.org, whatever the version, once: they are kept as a fact of the `ts`
+extension in `MODULE.bazel.lock`, and a later evaluation of the extension, after
+an edit to `MODULE.bazel` or the pnpm lockfile it reads, takes them from there
+without a download. The extension stays reproducible, so the lockfile changes
+only when a version is added. A name with `_windows_` in it, or ending in
+`_windows`, fails: rules_nodejs reads that in a repository name as a Windows
+Node.
 
 A program whose configuration names a runtime no registered toolchain matches
 on the target platform fails analysis, whether its own `js_runtime` names it,

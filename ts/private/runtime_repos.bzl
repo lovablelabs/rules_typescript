@@ -99,11 +99,11 @@ _NODE_ARCHIVES = {
 }
 
 def _node_release(module_ctx, name, version):
-    """The release's archives, as nodejs_repositories' node_repositories.
+    """The release's archive per platform: [filename, strip_prefix, sha256].
 
     Read from the release's SHASUMS256.txt on nodejs.org, so any version takes
     the same path, and the archive of every platform in NODE_PLATFORMS must
-    be listed.
+    be listed. The result is a module extension fact, so JSON values only.
     """
     url = "https://nodejs.org/dist/v{}/SHASUMS256.txt".format(version)
     output = "node-{}-SHASUMS256.txt".format(version)
@@ -120,8 +120,27 @@ def _node_release(module_ctx, name, version):
         if filename not in sums:
             fail("ts.node_runtime(name = \"{}\"): {} lists no {}, so Node {} has no {} release.".format(name, url, filename, version, platform))
         strip_prefix = filename.removesuffix(".tar.gz").removesuffix(".tar.xz").removesuffix(".zip")
-        release["{}-{}".format(version, platform)] = [filename, strip_prefix, sums[filename]]
+        release[platform] = [filename, strip_prefix, sums[filename]]
     return release
+
+def node_runtime_name_error(name):
+    """Why a ts.node_runtime may not take this name, or "".
+
+    Args:
+      name: The tag's name.
+
+    Returns:
+      The reason, or "" for a name it may take.
+    """
+
+    # rules_nodejs 6.7.7 picks Windows file names (node.exe) by "_windows_" in
+    # the repository name, whatever its platform attribute says.
+    if "_windows_" in name + "_":
+        return ("ts.node_runtime(name = \"{}\"): the name holds \"_windows_\", or ends in " +
+                "\"_windows\", and rules_nodejs reads that in a repository name as a Windows " +
+                "Node: every platform's <name>_<platform> repository would point at " +
+                "node.exe. Did you mean a name without it, such as \"{}\"?").format(name, name.replace("_windows", "_win"))
+    return ""
 
 def declare_js_runtimes(module_ctx, reserved):
     """Creates the repositories every node_runtime and js_runtime tag declares.
@@ -131,8 +150,8 @@ def declare_js_runtimes(module_ctx, reserved):
       reserved: Repository names the extension creates otherwise.
 
     Returns:
-      Whether every repository is reproducible from the module graph alone:
-      false once a node_runtime tag reads its hashes from nodejs.org.
+      The module extension facts: each Node version's release, by version, as
+      _node_release reads it. A release in module_ctx.facts is not read again.
     """
     chosen = {}
     for mod in module_ctx.modules:
@@ -143,12 +162,13 @@ def declare_js_runtimes(module_ctx, reserved):
                     continue
                 if seen:
                     fail("ts.{}(name = \"{}\") in module {} declares a runtime ts.{}() in module {} already declares. A runtime name is global; did you mean another name, or to declare it once in the root module, whose declaration wins?".format(kind, tag.name, mod.name, seen.kind, seen.module))
+                if kind == "node_runtime" and node_runtime_name_error(tag.name):
+                    fail(node_runtime_name_error(tag.name))
                 if tag.name in reserved:
                     fail("ts.{}(name = \"{}\"): the ts extension uses that repository name. Did you mean another name, such as \"node26\"?".format(kind, tag.name))
                 chosen[tag.name] = struct(kind = kind, tag = tag, root = mod.is_root, module = mod.name)
 
-    reproducible = True
-    releases = {}
+    facts = {}
     for name in sorted(chosen):
         entry = chosen[name]
         tag = entry.tag
@@ -162,9 +182,8 @@ def declare_js_runtimes(module_ctx, reserved):
             runtime_name = tag.runtime_name
         else:
             version = _node_version(module_ctx, tag)
-            if version not in releases:
-                releases[version] = _node_release(module_ctx, name, version)
-                reproducible = False
+            release = facts.get(version) or module_ctx.facts.get(version) or _node_release(module_ctx, name, version)
+            facts[version] = release
             binaries = {}
             for platform in NODE_PLATFORMS:
                 repo = "{}_{}".format(name, platform)
@@ -172,7 +191,7 @@ def declare_js_runtimes(module_ctx, reserved):
                     name = repo,
                     platform = platform,
                     node_version = version,
-                    node_repositories = releases[version],
+                    node_repositories = {"{}-{}".format(version, p): archive for p, archive in release.items()},
                 )
 
                 # The hub sees its sibling repositories by their names.
@@ -186,7 +205,7 @@ def declare_js_runtimes(module_ctx, reserved):
             binaries = binaries,
             constraints = _constraints(binaries.keys()),
         )
-    return reproducible
+    return facts
 
 _NAME_DOC = """The runtime's name: the value of //ts/toolchain:js_runtime and of the
 `js_runtime` attribute that selects it, and the name of the hub repository to
@@ -206,7 +225,8 @@ node_runtime_tag = tag_class(
 
 The release is fetched with rules_nodejs for every platform rules_typescript
 supports. Its hashes are read once from the release's SHASUMS256.txt on
-nodejs.org, which MODULE.bazel.lock then records.
+nodejs.org and kept as a fact in MODULE.bazel.lock, so a later evaluation of
+the extension reads them from there.
 
     ts = use_extension("@rules_typescript//ts:extensions.bzl", "ts")
     ts.node_runtime(name = "node26", node_version_from_nvmrc = "//infra:.nvmrc")

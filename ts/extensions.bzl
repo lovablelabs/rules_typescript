@@ -250,13 +250,14 @@ def _ts_impl(module_ctx):
         args = formatter.args if formatter else [],
     )
     _tsgo_source(module_ctx)
-    runtimes_reproducible = declare_js_runtimes(module_ctx, _RESERVED_REPOS)
+    facts = declare_js_runtimes(module_ctx, _RESERVED_REPOS)
 
-    # Only ts.tsgo(version = ...) downloads a compiler no integrity pins, and a
-    # ts.node_runtime() of a version rules_nodejs does not know reads its hashes
-    # from nodejs.org; then MODULE.bazel.lock is the one record of the bytes.
+    # Only ts.tsgo(version = ...) downloads a compiler no integrity pins; then
+    # MODULE.bazel.lock is the one record of the bytes. Each ts.node_runtime()
+    # version's hashes are read from nodejs.org once and kept as a fact there.
     return module_ctx.extension_metadata(
-        reproducible = runtimes_reproducible and all([spec.platforms[p].integrity for p in TSGO_PLATFORMS]),
+        reproducible = all([spec.platforms[p].integrity for p in TSGO_PLATFORMS]),
+        facts = facts,
     )
 
 _tsgo_tag = tag_class(
