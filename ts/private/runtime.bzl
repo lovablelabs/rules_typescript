@@ -20,6 +20,7 @@ toolchains that match a name (ts/private/runtime_repos.bzl), and the
 target's program, the one to the runtime.
 """
 
+load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("//platforms:platforms.bzl", "constraints")
 
 # Label(), not a string: these resolve in this file's repository mapping, so
@@ -125,18 +126,27 @@ _js_runtime_transition = transition(
     outputs = [_JS_RUNTIME],
 )
 
+# The runtime name //ts/toolchain:js_runtime holds where the runtime resolved.
+_RequestedRuntimeInfo = provider(
+    doc = "The value of //ts/toolchain:js_runtime in resolved_js_runtime's configuration.",
+    fields = {"name": "string: the runtime name; empty for the default runtime."},
+)
+
 def _resolved_js_runtime_impl(ctx):
+    providers = [_RequestedRuntimeInfo(name = ctx.attr._js_runtime[BuildSettingInfo].value)]
     runtime = get_js_runtime(ctx)
-    if not runtime:
-        return []
-    return [runtime, DefaultInfo(files = depset([runtime.runtime_binary]))]
+    if runtime:
+        providers += [runtime, DefaultInfo(files = depset([runtime.runtime_binary]))]
+    return providers
 
 resolved_js_runtime = rule(
     implementation = _resolved_js_runtime_impl,
+    attrs = {"_js_runtime": attr.label(default = _JS_RUNTIME_FLAG)},
     toolchains = [config_common.toolchain_type(JS_RUNTIME_TOOLCHAIN_TYPE, mandatory = False)],
     doc = """The JsRuntimeInfo js_runtime_type resolves to in this configuration.
 
-It returns nothing when no toolchain resolved, as get_js_runtime returns None.
+It carries no JsRuntimeInfo when no toolchain resolved, as get_js_runtime
+returns None, and always the runtime name the flag holds there.
 """,
 )
 
@@ -153,21 +163,24 @@ PROGRAM_RUNTIME_ATTRS = {
 def program_js_runtime(ctx):
     """The runtime of a program with PROGRAM_RUNTIME_ATTRS and `js_runtime`.
 
-    A name the `js_runtime` attribute gives that no registered toolchain
-    matches is an error, not a program with no runtime.
+    A runtime name no registered toolchain matches is an error, whether the
+    program's `js_runtime` attribute names it or the configuration it is built
+    in does: the command line, or the edge of a program that named one. Only the
+    default, the empty name, may resolve no toolchain, and the launcher then
+    runs `node` from PATH.
 
     Args:
       ctx: The rule context of a ts_test or ts_binary program.
 
     Returns:
-      The JsRuntimeInfo, or None for a program with no js_runtime and no
-      registered toolchain.
+      The JsRuntimeInfo, or None for the default runtime with no toolchain
+      registered.
     """
     resolved = ctx.attr._resolved_js_runtime
     if type(resolved) == "list":
         resolved = resolved[0]
     runtime = resolved[JsRuntimeInfo] if JsRuntimeInfo in resolved else None
-    name = ctx.attr.js_runtime
+    name = resolved[_RequestedRuntimeInfo].name
     if not runtime and name:
         fail(("{label} runs on the JavaScript runtime \"{name}\", from its " +
               "js_runtime attribute or //ts/toolchain:js_runtime, and no " +

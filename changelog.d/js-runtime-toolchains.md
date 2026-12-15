@@ -11,7 +11,7 @@
   `register_toolchains("@<name>//:all")`. `js_runtime` on `ts_test` and
   `ts_binary` sets the flag on the program's edge to its runtime, so
   toolchain resolution selects it there. A name no toolchain matches fails
-  analysis. The default runtime
+  analysis, whether the attribute or the flag names it. The default runtime
   toolchains match only an empty `js_runtime`. The target and its deps stay
   in their configuration: only the runtime is resolved in another. The
   shipped test runners still assume Node. docs/rules/providers.md § Named

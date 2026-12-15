@@ -80,6 +80,22 @@ def _unregistered_runtime_impl(ctx):
 
 unregistered_runtime_test = analysistest.make(_unregistered_runtime_impl, expect_failure = True)
 
+_FLAG = str(Label("//ts/toolchain:js_runtime"))
+
+# A program without the attribute, built where the flag names a runtime: on the
+# command line, or under a program that named one.
+unregistered_flag_test = analysistest.make(
+    _unregistered_runtime_impl,
+    expect_failure = True,
+    config_settings = {_FLAG: "unregistered"},
+)
+
+flag_runtime_test = analysistest.make(
+    _named_runtime_impl,
+    extra_target_under_test_aspects = [runnable_action_aspect, _resolved_runtime_aspect],
+    config_settings = {_FLAG: "marked"},
+)
+
 def _node_runtime_impl(ctx):
     env = analysistest.begin(ctx)
     runtime = _launcher_runtime(env)

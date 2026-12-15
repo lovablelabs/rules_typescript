@@ -407,8 +407,11 @@ A version rules_nodejs's table does not know yet has its hashes read once from
 the release's `SHASUMS256.txt` on nodejs.org; `MODULE.bazel.lock` records
 them, as it does for rules_nodejs's own `node.toolchain`.
 
-A name a program's `js_runtime` gives that no registered toolchain matches on
-the target platform fails analysis.
+A program whose configuration names a runtime no registered toolchain matches
+on the target platform fails analysis, whether its own `js_runtime` names it,
+`--@rules_typescript//ts/toolchain:js_runtime=<name>` on the command line does,
+or a program that named one reaches it through `data`. Only the default, the
+empty name with no toolchain registered at all, runs `node` from `PATH`.
 
 Only the edge to the runtime changes configuration. The target, its deps and
 its `node_modules` tree build in the configuration they would have without

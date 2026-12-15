@@ -15,8 +15,11 @@ analysis: the launcher config and the runfiles name the marked copy, or not,
 and the resolved JsRuntimeInfo's runtime_name is "marked".
 :node_runtime_test pins ts.node_runtime's repositories the same way.
 
-:unregistered_runtime_test pins that a name no toolchain matches fails
-analysis instead of running on no runtime.
+A name no toolchain matches fails analysis instead of running on node from
+PATH, whether the target names it (:unregistered_runtime_test) or the flag
+does, for a ts_binary and a ts_test without the attribute
+(:unregistered_flag_binary_test, :unregistered_flag_test); under the flag set
+to "marked" the same ts_binary resolves it (:flag_runtime_test).
 
 The named tests fail when the programs' edge to their runtime loses its
 transition: the runtime is then resolved with no name.
@@ -33,9 +36,11 @@ load("//ts:defs.bzl", "ts_binary", "ts_test")
 load(
     ":js_runtime_tests.bzl",
     "default_runtime_test",
+    "flag_runtime_test",
     "named_runtime_test",
     "node_runtime_test",
     "shared_configuration_test",
+    "unregistered_flag_test",
     "unregistered_runtime_test",
 )
 
@@ -109,6 +114,21 @@ ts_binary(
 node_runtime_test(
     name = "node_runtime_test",
     target_under_test = ":node_binary",
+)
+
+unregistered_flag_test(
+    name = "unregistered_flag_binary_test",
+    target_under_test = ":default_binary",
+)
+
+unregistered_flag_test(
+    name = "unregistered_flag_test",
+    target_under_test = ":default_test",
+)
+
+flag_runtime_test(
+    name = "flag_runtime_test",
+    target_under_test = ":default_binary",
 )
 
 _RUNTIME_USERS = [
