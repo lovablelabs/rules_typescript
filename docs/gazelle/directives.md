@@ -71,7 +71,8 @@ is replaced unless a `# keep` holds it:
 |------|-------------------------|
 | `ts_proto_library` | `proto`, `out_dir`, `tsconfig`, `node_modules`, `source_node_modules`, `options`, `deps`, `type_inputs`, `visibility` |
 | `ts_compile` | `emit`, `srcs`, `package_scopes`, `type_inputs`, `deps`, `tsconfig`, `node_modules`, `source_node_modules`, `visibility` |
-| `ts_test` | `emit`, `srcs`, `package_scopes`, `type_inputs`, `test_srcs`, `deps`, `tsconfig`, `node_modules`, `source_node_modules`, `config`, `config_srcs`, `config_node_modules`, `workers_pool`, `wrangler_config`, `coverage_provider` |
+| `ts_test` | `emit`, `js_runtime`, `srcs`, `package_scopes`, `type_inputs`, `test_srcs`, `deps`, `tsconfig`, `node_modules`, `source_node_modules`, `config`, `config_srcs`, `config_node_modules`, `workers_pool`, `wrangler_config`, `coverage_provider` |
+| `ts_binary` | `js_runtime` |
 | `ts_config` | `src`, `deps`, `jsx`, `module`, `visibility` |
 | `ts_dev_server` | `entry_point`, `node_modules`, `plugin`, `cloudflare`, `visibility` |
 | `filegroup(name = "vitest_config")` | `srcs`, `visibility` |
@@ -177,6 +178,35 @@ Either way the attribute has stopped being maintained. Two resolutions: put
 `# keep` above the attribute and own it, or rewrite the value as a plain list of
 strings with `# keep` on the entries Gazelle cannot derive, which hands the
 attribute back to it. For compiler `srcs`, the automatic-discovery boundary above still applies.
+
+## `# gazelle:ts_js_runtime`
+
+`# gazelle:ts_js_runtime <name>` names the JavaScript runtime every `ts_test`
+and `ts_binary` in the directory and below runs on: Gazelle writes
+`js_runtime = "<name>"` on each, hand-written ones included. The name is one a
+`ts.node_runtime` or `ts.js_runtime` tag declares; see
+[Named Runtimes](../rules/providers.md#named-runtimes). A subdirectory's own
+directive overrides it, and the directive with no value,
+`# gazelle:ts_js_runtime`, resets the tree below to the default runtime:
+Gazelle removes `js_runtime` there.
+
+```python
+# infra/buildkite/BUILD.bazel
+# gazelle:ts_js_runtime node26
+```
+
+```python
+# infra/buildkite/legacy/BUILD.bazel
+# gazelle:ts_js_runtime
+```
+
+In every directory Gazelle runs the TypeScript extension in, `js_runtime` on
+a `ts_test` or `ts_binary` is Gazelle's, hand-written rules included: it is
+the directive's value, and where no directive names a runtime, none or an
+empty one, Gazelle removes it and says so. Deleting the directive line clears
+the values it wrote. A hand-written value needs `# keep` above the attribute
+or above the rule. Directories the extension does not run in, excluded or
+outside the languages a run names, are left as they are.
 
 ## `# gazelle:exclude`
 

@@ -1,0 +1,29 @@
+load("@rules_typescript//ts:defs.bzl", "ts_binary", "ts_compile", "ts_config", "ts_test")
+
+ts_binary(
+    name = "tool",
+    entry_point = "main.mjs",
+    js_runtime = "node26",
+)
+
+ts_compile(
+    name = "app",
+    srcs = ["lib.ts"],
+    package_scopes = ["//:package.json"],
+    tsconfig = ":tsconfig",
+    visibility = ["//visibility:public"],
+)
+
+ts_test(
+    name = "app_test",
+    srcs = ["lib.test.ts"],
+    js_runtime = "node26",
+    tsconfig = ":tsconfig",
+    deps = [":app"],
+)
+
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+    visibility = ["//visibility:public"],
+)

@@ -185,8 +185,11 @@ func (l *tsLang) CheckFlags(fs *flag.FlagSet, c *config.Config) error {
 	return nil
 }
 
+// jsRuntimeDirective names the js_runtime of the ts_test and ts_binary rules below.
+const jsRuntimeDirective = "ts_js_runtime"
+
 func (l *tsLang) KnownDirectives() []string {
-	return []string{"ts_proto"}
+	return []string{"ts_proto", jsRuntimeDirective}
 }
 
 func (l *tsLang) Configure(c *config.Config, rel string, f *rule.File) {
@@ -290,6 +293,7 @@ func (l *tsLang) Kinds() map[string]rule.KindInfo {
 				"node_modules":        true,
 				"source_node_modules": true,
 				"emit":                true,
+				"js_runtime":          true,
 			},
 			ResolveAttrs: map[string]bool{
 				"source_node_modules": true,
@@ -432,6 +436,7 @@ func (l *tsLang) GenerateRules(args language.GenerateArgs) language.GenerateResu
 	getConfig(args.Config).programs.touchPackage(args.Rel)
 	defer getConfig(args.Config).programs.touchPackage(args.Rel)
 	res := generateRules(args)
+	applyJsRuntime(args, res.Gen)
 	tc := getConfig(args.Config)
 	s := tc.programs
 	producer, _, _ := s.declaredOutputProducer(args.Rel, true)

@@ -123,6 +123,7 @@ bzl_library(
     deps = [
         "//npm/private:npm_translate_lock",
         "//ts/private:go_mod",
+        "//ts/private:runtime_repos",
         "//ts/private:toolchain",
         "//ts/private:tools_lock",
         "//ts/private:tsgo_lock",

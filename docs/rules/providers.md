@@ -333,8 +333,9 @@ when none resolved.
 instance: one oxc toolchain, built from source by rules_rs for whichever exec
 platform runs the build; one tsgo toolchain per platform in `TSGO_PLATFORMS`,
 constrained on the exec platform; one source-built tools toolchain for the execution platform and one source-built launcher toolchain per supported target platform; one Node runtime toolchain
-per platform in `NODE_PLATFORMS`, constrained on the target platform; and one
-Node tool toolchain per platform, constrained on the exec platform.
+per platform in `NODE_PLATFORMS`, constrained on the target platform and
+matching only an empty `//ts/toolchain:js_runtime`; and one Node tool
+toolchain per platform, constrained on the exec platform.
 `runtime_tools_type` has no instance there: a workspace declares one with
 `ts_runtime_tools` and registers it itself ([Runtime Tools
 ](../guides/runtime-tools.md)).
@@ -356,6 +357,160 @@ With no call the lockfile is rules_typescript's own
 for a release no lockfile states, downloaded unverified;
 `package = "@typescript/native-preview"` selects the nightly, whose binary is
 `lib/tsgo`. `TsgoToolchainInfo.tsgo_binary` is that file either way.
+
+### Named Runtimes
+
+`js_runtime_type` resolves by platform, so without more every program for one
+platform runs on one runtime. A program can run on another one, Node of
+another version, Bun or Deno, in the same build as the rest:
+
+- `//ts/toolchain:js_runtime` is a string flag naming the runtime a program
+  runs on, such as `"node26"` or `"bun1"`. It is empty by default, which is
+  the workspace's default runtime: the toolchains `//ts/toolchain:all`
+  registers carry `target_settings = ["//ts/toolchain:default_js_runtime"]`
+  and match only then.
+- The `ts` module extension declares a named runtime, and its hub
+  repository of the same name holds one `js_runtime_type` toolchain per
+  platform, each matching only while the flag equals the name. Register it
+  with `register_toolchains("@<name>//:all")`; no target in the workspace
+  names it.
+  - `ts.node_runtime(name, node_version = "", node_version_from_nvmrc = None,
+    args_prefix = [])` is a nodejs.org release of one full version, fetched
+    with rules_nodejs for every platform in `NODE_PLATFORMS` into
+    `<name>_<platform>` repositories.
+  - `ts.js_runtime(name, binaries, runtime_name = "node", args_prefix = [])`
+    is any runtime: `binaries` maps a platform (a key of `PLATFORMS` in
+    `@rules_typescript//platforms:platforms.bzl`: `linux_amd64`,
+    `linux_arm64`, `darwin_amd64`, `darwin_arm64`, `windows_amd64`) to the
+    label of the executable for it, from a repository the module fetches
+    itself. A platform it leaves out has no toolchain.
+  - `runtime_name` and `args_prefix` become `JsRuntimeInfo`'s.
+- `ts_test` and `ts_binary` take `js_runtime`. The program behind each has
+  one dependency, `//ts/toolchain:resolved_js_runtime`, that resolves
+  `js_runtime_type` and returns its `JsRuntimeInfo`. A transition on that edge
+  alone sets the flag to the program's `js_runtime`, so that one target
+  resolves the named toolchain. An empty value leaves the edge in the
+  program's configuration. [`# gazelle:ts_js_runtime`](../gazelle/directives.md#gazellets_js_runtime)
+  sets the attribute on every `ts_test` and `ts_binary` of a tree.
+
+A default and a named toolchain never match the same configuration, so the
+order of `register_toolchains` calls does not matter. A default runtime
+toolchain a workspace declares itself in place of `//ts/toolchain:all`'s needs
+the same `target_settings`, or it matches every name and, registered first,
+shadows them.
+
+A runtime name is global, since it is a value of one flag. The root module's
+declaration of a name wins over another module's; any other name declared
+twice fails, naming both modules.
+
+`ts.node_runtime` reads a release's hashes from its `SHASUMS256.txt` on
+nodejs.org, whatever the version, once: they are kept as a fact of the `ts`
+extension in `MODULE.bazel.lock`, and a later evaluation of the extension, after
+an edit to `MODULE.bazel` or the pnpm lockfile it reads, takes them from there
+without a download. The extension stays reproducible, so the lockfile changes
+only when a version is added. A name with `_windows_` in it, or ending in
+`_windows`, fails: rules_nodejs reads that in a repository name as a Windows
+Node.
+
+A program whose configuration names a runtime no registered toolchain matches
+on the target platform fails analysis, whether its own `js_runtime` names it,
+`--@rules_typescript//ts/toolchain:js_runtime=<name>` on the command line does,
+or a program that named one reaches it through `data`. Only the default, the
+empty name with no toolchain registered at all, runs `node` from `PATH`.
+
+Only the edge to the runtime changes configuration. The target, its deps and
+its `node_modules` tree build in the configuration they would have without
+`js_runtime`, so a test naming a runtime and one that does not share them. On
+the other side of the edge sit `resolved_js_runtime` and the toolchain's
+binary, which for a downloaded runtime is a source file of its repository: no
+action builds a second time.
+
+What a named runtime does not promise: the program and its runner must work
+on it. The launcher runs `<binary> <args_prefix...>` followed by what the
+runner needs, and puts the `node_modules` chain on `NODE_PATH`;
+`runtime_name` is for diagnostics and changes nothing it runs.
+
+- A `ts_binary` runs `<binary> <args_prefix...> <entry> <args>`, nothing
+  Node-specific beyond `NODE_PATH`.
+- The `node_test` runner passes Node's own flags: `--import <hook>`, whose
+  hook needs `node:module.registerHooks`, then `--test`,
+  `--test-name-pattern` for `--test_filter`, and the test files. It needs a
+  Node that has all of them.
+- The `vitest` runner runs vitest's own script on the runtime, and
+  `--reads` adds `--require <hook>` to `NODE_OPTIONS`. vitest is a Node
+  program.
+
+So a Bun or Deno runtime suits a `ts_binary` whose code runs on it, and a
+test runner of its own (any target providing `TsTestRunnerInfo`); the two
+shipped runners assume Node.
+
+Node 26 for one tree, from a `.nvmrc` beside it:
+
+```python
+# MODULE.bazel
+ts = use_extension("@rules_typescript//ts:extensions.bzl", "ts")
+ts.node_runtime(
+    name = "node26",
+    node_version_from_nvmrc = "//infra/buildkite:.nvmrc",
+)
+use_repo(ts, "node26")
+
+register_toolchains(
+    "@rules_typescript//ts/toolchain:all",
+    "@node26//:all",
+)
+```
+
+```python
+# infra/buildkite/BUILD.bazel
+ts_test(
+    name = "lib_test",
+    srcs = ["lib.test.ts"],
+    js_runtime = "node26",
+)
+```
+
+or, for every `ts_test` and `ts_binary` under `infra/buildkite`,
+`# gazelle:ts_js_runtime node26` in `infra/buildkite/BUILD.bazel`.
+`node_version = "26.15.0"` in place of `node_version_from_nvmrc` pins the
+same without a file.
+
+Bun for a `ts_binary`, from its release archive:
+
+```python
+# MODULE.bazel
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "bun_linux_x64",
+    build_file_content = 'exports_files(["bun"])',
+    sha256 = "<sha256 of the archive>",
+    strip_prefix = "bun-linux-x64",
+    urls = ["https://github.com/oven-sh/bun/releases/download/bun-v1.3.0/bun-linux-x64.zip"],
+)
+
+ts = use_extension("@rules_typescript//ts:extensions.bzl", "ts")
+ts.js_runtime(
+    name = "bun1",
+    binaries = {"linux_amd64": "@bun_linux_x64//:bun"},
+    runtime_name = "bun",
+)
+use_repo(ts, "bun1")
+
+register_toolchains("@bun1//:all")
+```
+
+```python
+# tools/scripts/BUILD.bazel
+ts_binary(
+    name = "report",
+    entry_point = ":report_lib",
+    js_runtime = "bun1",
+)
+```
+
+`bazel test --//ts/toolchain:js_runtime=node26 //...` runs every program on
+Node 26, the way a flag does.
 
 ### Runtime input lifetime
 

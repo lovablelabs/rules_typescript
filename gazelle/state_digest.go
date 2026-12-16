@@ -202,6 +202,14 @@ func sortedEach[V any](d *stateHasher, m map[string]V, digest func(V)) {
 	}
 }
 
+// optionalStr digests a string that may be absent apart from an empty one.
+func (d *stateHasher) optionalStr(s *string) {
+	d.bool(s != nil)
+	if s != nil {
+		d.str(*s)
+	}
+}
+
 // seen numbers p on first sight; the caller digests it only then.
 func (d *stateHasher) seen(p any) bool {
 	if id, ok := d.ids[p]; ok {
@@ -453,6 +461,7 @@ func (d *stateHasher) tsConfig(tc *tsConfig) {
 	d.strs(tc.protoEnabled)
 	d.str(tc.foreignManifest)
 	d.bool(tc.updateOnly)
+	d.optionalStr(tc.jsRuntime)
 	d.bool(tc.programs != nil)
 	d.npmLock(tc.lock)
 	d.bool(tc.lockLoaded)

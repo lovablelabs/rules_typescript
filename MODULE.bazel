@@ -392,6 +392,36 @@ register_toolchains(
     dev_dependency = True,
 )
 
+# The runtimes //tests/js_runtime names, which nothing else sets. "marked" is
+# a copy of the default node with its own runtime_name and args_prefix;
+# "node_nvmrc" is a Node release through ts.node_runtime, from an .nvmrc.
+# Registered after //ts/toolchain:all, whose default runtime toolchains would
+# shadow them if they matched the name too.
+ts_dev = use_extension("//ts:extensions.bzl", "ts", dev_dependency = True)
+ts_dev.js_runtime(
+    name = "marked",
+    args_prefix = ["--title=marked-runtime"],
+    binaries = {
+        "darwin_amd64": "//tests/js_runtime/marked:marked_node_darwin_amd64",
+        "darwin_arm64": "//tests/js_runtime/marked:marked_node_darwin_arm64",
+        "linux_amd64": "//tests/js_runtime/marked:marked_node_linux_amd64",
+        "linux_arm64": "//tests/js_runtime/marked:marked_node_linux_arm64",
+        "windows_amd64": "//tests/js_runtime/marked:marked_node_windows_amd64",
+    },
+    runtime_name = "marked",
+)
+ts_dev.node_runtime(
+    name = "node_nvmrc",
+    node_version_from_nvmrc = "//tests/js_runtime:.nvmrc",
+)
+use_repo(ts_dev, "marked", "node_nvmrc")
+
+register_toolchains(
+    "@marked//:all",
+    "@node_nvmrc//:all",
+    dev_dependency = True,
+)
+
 # Gated on //tests/runtime_tools:tools, which only that package's tests set.
 register_toolchains(
     "//tests/runtime_tools:probe_toolchain",

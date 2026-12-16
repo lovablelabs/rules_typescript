@@ -62,6 +62,10 @@ func reportManagedAttrDrops(args language.GenerateArgs, gen []*rule.Rule, import
 				if slices.Contains(resolved, attr) && attr != "srcs" {
 					continue
 				}
+				// A directive's new value replaces the old one; only a removal is news.
+				if attr == "js_runtime" && want.Attr(attr) != nil {
+					continue
+				}
 				dropped := droppedAttrValues(args, have, want, attr)
 				if attr == "srcs" && len(dropped) > 0 && i < len(imports) {
 					if imps, ok := imports[i].(*ruleImports); ok && imps != nil {
@@ -188,6 +192,10 @@ func reportDroppedValues(args language.GenerateArgs, r *rule.Rule, attr string, 
 	if len(dropped) == 0 {
 		return
 	}
+	if attr == "js_runtime" {
+		reportJsRuntimeDrop(args.File.Path, r, dropped[0])
+		return
+	}
 	quoted := make([]string, 0, len(dropped))
 	for _, v := range dropped {
 		quoted = append(quoted, `"`+v+`"`)
@@ -197,6 +205,15 @@ func reportDroppedValues(args language.GenerateArgs, r *rule.Rule, attr string, 
 		"its own line to survive the next run; \"# keep\" above the attribute hands the whole "+
 		"attribute back to you.",
 		r.Kind(), r.Name(), args.File.Path, attr, strings.Join(quoted, ", "))
+}
+
+// reportJsRuntimeDrop says why js_runtime went: no ts_js_runtime directive names a runtime.
+func reportJsRuntimeDrop(path string, r *rule.Rule, value string) {
+	log.Printf("typescript: %s(%s) in %s: no ts_js_runtime directive names a runtime here, so "+
+		"js_runtime = %q is removed. Name the runtime for the tree with "+
+		"\"# gazelle:ts_js_runtime %s\" in a BUILD file above, or put \"# keep\" above the "+
+		"attribute to hold a hand-written value.",
+		r.Kind(), r.Name(), path, value, value)
 }
 
 func listElements(e bzl.Expr) []bzl.Expr {
