@@ -35,7 +35,7 @@ func fakeListings(t *testing.T, workers int, block func(ctx context.Context, cfg
 	var mu sync.Mutex
 	var recorded []listingCall
 	previous, previousWorkers := runCompilerListing, maxPrefetchWorkers
-	runCompilerListing = func(ctx context.Context, _, cfg, tsgo string) (*program, error) {
+	runCompilerListing = func(ctx context.Context, _, cfg, tsgo string, _ ...string) (*program, error) {
 		mu.Lock()
 		recorded = append(recorded, listingCall{cfg, tsgo, ctx.Done() != nil})
 		mu.Unlock()
@@ -123,6 +123,24 @@ func TestPrefetch_AListingForAnotherTsgoIsNotReusedButListedSerially(t *testing.
 	if !slices.Contains(got, listingCall{"a/tsconfig.json", "/tsgo", false}) {
 		t.Fatalf("listings = %v, want a serial one by /tsgo", got)
 	}
+}
+
+func TestPrefetch_AListingForAnotherTsgoDoesNotWaitForTheWorkerListingIt(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	fakeListings(t, 1, func(ctx context.Context, _ string) {
+		if ctx.Done() != nil {
+			close(started)
+			<-release
+		}
+	})
+	s := newProgramStore()
+	s.prefetchListing("/repo", "a/tsconfig.json", "/old-tsgo")
+	<-started
+	if p, err := s.compilerListing("/repo", "a/tsconfig.json", "/tsgo"); err != nil || p.config != "a/tsconfig.json@/tsgo" {
+		t.Fatalf("listing = %v, %v; want one by /tsgo", p, err)
+	}
+	close(release)
+	s.stopPrefetch()
 }
 
 func TestPrefetch_StopCancelsTheRunningListingAndDropsQueuedOnes(t *testing.T) {

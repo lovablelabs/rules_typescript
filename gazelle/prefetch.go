@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/bazelbuild/bazel-gazelle/config"
 	"github.com/bazelbuild/bazel-gazelle/rule"
@@ -45,21 +46,32 @@ type listingJob struct {
 	once                sync.Once
 	p                   *program
 	err                 error
+	// Counts the job from its queueing to its end, nil under no -ts_drop_parses.
+	scopes *parseScopes
+	// Set by the first of run and abandon, which then releases scopes.
+	claimed atomic.Bool
 }
 
 // Replaced by tests, which list no real program.
-var runCompilerListing = func(ctx context.Context, repoRoot, cfg, tsgo string) (*program, error) {
-	return listCompilerProgramContext(ctx, repoRoot, cfg, tsgo, nil)
+var runCompilerListing = func(ctx context.Context, repoRoot, cfg, tsgo string, roots ...string) (*program, error) {
+	return listCompilerProgramContext(ctx, repoRoot, cfg, tsgo, nil, roots...)
 }
 
 func (j *listingJob) run() {
 	j.once.Do(func() {
-		if j.roots == nil {
-			j.p, j.err = runCompilerListing(j.ctx, j.repoRoot, j.cfg, j.tsgo)
+		if !j.claimed.CompareAndSwap(false, true) {
 			return
 		}
-		j.p, j.err = listCompilerProgramContext(j.ctx, j.repoRoot, j.cfg, j.tsgo, nil, j.roots...)
+		defer j.scopes.finish(parentDir(j.cfg))
+		j.p, j.err = runCompilerListing(j.ctx, j.repoRoot, j.cfg, j.tsgo, j.roots...)
 	})
+}
+
+// abandon ends a job no listing will take without waiting for it; a run already claimed releases it.
+func (j *listingJob) abandon() {
+	if j.scopes != nil && j.claimed.CompareAndSwap(false, true) {
+		j.scopes.finish(parentDir(j.cfg))
+	}
 }
 
 var errListingUntaken = errors.New("no listing took it before the walk ended")
@@ -130,7 +142,8 @@ func (s *programStore) prefetchListing(repoRoot, cfg, tsgo string) {
 		return
 	}
 	f.requested[cfg] = true
-	job := &listingJob{ctx: f.ctx, repoRoot: repoRoot, cfg: cfg, tsgo: tsgo}
+	job := &listingJob{ctx: f.ctx, repoRoot: repoRoot, cfg: cfg, tsgo: tsgo, scopes: s.parseScopes}
+	s.parseScopes.start(parentDir(cfg))
 	f.jobs[cfg] = job
 	f.queue = append(f.queue, job)
 	f.wake()
@@ -168,7 +181,8 @@ func (s *programStore) speculate(repoRoot, cfg, tsgo string, roots []string) {
 	if f.stopped || f.speculations[key] != nil {
 		return
 	}
-	job := &listingJob{ctx: f.ctx, repoRoot: repoRoot, cfg: cfg, tsgo: tsgo, roots: roots}
+	job := &listingJob{ctx: f.ctx, repoRoot: repoRoot, cfg: cfg, tsgo: tsgo, roots: roots, scopes: s.parseScopes}
+	s.parseScopes.start(parentDir(cfg))
 	f.speculations[key] = job
 	f.queue = slices.Insert(f.queue, 0, job)
 	f.wake()
@@ -242,6 +256,9 @@ func (s *programStore) compilerListing(repoRoot, cfg, tsgo string) (*program, er
 		if job != nil && job.repoRoot == repoRoot && job.tsgo == tsgo {
 			job.run()
 			return job.p, job.err
+		}
+		if job != nil {
+			job.abandon()
 		}
 	}
 	return runCompilerListing(context.Background(), repoRoot, cfg, tsgo)
