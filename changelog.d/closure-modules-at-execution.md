@@ -12,8 +12,8 @@
   links dependency modules. `node` and `node_test` tests keep deriving their
   contexts at analysis for their native view. In the Lovable monorepo, one
   analysis of `//web/...` drops from 247 to 185 CPU-seconds of Starlark in one
-  back-to-back pair of runs and from 257 to 189 in another, with every scope
-  target (2,332,026 over 466 checks) unchanged, and every vitest test in the
-  monorepo derives the same npm contexts (1,153,865 over 210 tests). A vitest
-  test whose closure binds one npm link to two stores now fails when it starts
-  instead of at analysis.
+  back-to-back pair of runs and from 257 to 189 in another. Across the
+  monorepo, every vitest test derives the same npm contexts (1,153,865 over
+  210 tests), and every package-scope check and staged manifest gets the same
+  targets (2,369,711 over 707). A vitest test whose closure binds one npm link
+  to two stores now fails when it starts instead of at analysis.
