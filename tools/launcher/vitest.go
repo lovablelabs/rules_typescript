@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/mikn/rules_typescript/ts/tools/runtimeview"
 )
 
 // ReadsFlag is the launcher's own argument: under `bazel run <test> -- --reads`
@@ -96,7 +98,7 @@ func planVitest(
 		return nil, err
 	}
 	if v.OwnerRecords != "" {
-		if v.NpmContexts, v.NpmBindings, err = ownerNpmContexts(r, cfg.Workspace, v.OwnerRecords, v.LiveFiles); err != nil {
+		if v.NpmContexts, v.NpmBindings, err = runtimeview.ListedOwnerNpmContexts(r.Path, cfg.Workspace, v.OwnerRecords, v.LiveFiles); err != nil {
 			return nil, err
 		}
 	}

@@ -1,8 +1,10 @@
 package runtimeview
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -59,6 +61,75 @@ type LiveFiles struct {
 }
 
 type scopeKey struct{ root, source string }
+
+// ListedOwnerNpmContexts derives a vitest test's npm contexts from the owner records list and live files
+// list its launcher config names, resolving each list and record through rlocation.
+//
+// The records list holds one record short path per line. A live files line is a kind and a path: "m" a
+// live module and "d" live data, both runfiles paths, "o" a short path and "y" a runfiles path, both
+// present files that can be a package scope's manifest.
+func ListedOwnerNpmContexts(rlocation func(string) (string, error), workspace, recordsList, liveList string) ([]NpmContext, []map[string]string, error) {
+	shortPaths, err := readListLines(rlocation, recordsList)
+	if err != nil {
+		return nil, nil, err
+	}
+	records := make([]OwnerRecord, 0, len(shortPaths))
+	for _, shortPath := range shortPaths {
+		file, err := rlocation(RunfilesPath(shortPath, workspace))
+		if err != nil {
+			return nil, nil, err
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return nil, nil, err
+		}
+		var record OwnerRecord
+		if err := json.Unmarshal(data, &record); err != nil {
+			return nil, nil, fmt.Errorf("ts_launcher: owner record %s: %w", shortPath, err)
+		}
+		records = append(records, record)
+	}
+	lines, err := readListLines(rlocation, liveList)
+	if err != nil {
+		return nil, nil, err
+	}
+	var live LiveFiles
+	available := map[string]bool{}
+	for _, line := range lines {
+		kind, file, ok := strings.Cut(line, " ")
+		switch {
+		case ok && kind == "m":
+			live.Modules = append(live.Modules, file)
+		case ok && kind == "d":
+			live.Data = append(live.Data, file)
+		case ok && kind == "o":
+			available[RunfilesPath(file, workspace)] = true
+		case ok && kind == "y":
+			available[file] = true
+		default:
+			return nil, nil, fmt.Errorf("ts_launcher: live files line %q is not \"m\", \"d\", \"o\" or \"y\" and a path", line)
+		}
+	}
+	return OwnerNpmContexts(records, live, workspace, func(path string) bool { return available[path] })
+}
+
+func readListLines(rlocation func(string) (string, error), list string) ([]string, error) {
+	file, err := rlocation(list)
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	var lines []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines, nil
+}
 
 // OwnerNpmContexts derives the npm lookup contexts of the live executable modules of records, as
 // runtime_npm_contexts (ts/private/node_modules.bzl) does at analysis.

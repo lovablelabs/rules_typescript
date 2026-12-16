@@ -116,7 +116,7 @@ def _runtime_npm_context_impl(ctx):
             binding_sets = spec["npm_binding_sets"]
             modules = spec["modules"]
         else:
-            # The launcher derives these contexts at run time (runtimeview.OwnerNpmContexts).
+            # The launcher derives these contexts when the test starts; npm_context_test checks them.
             section = config[config["mode"]]
             asserts.true(env, "owner_records" in section and "live_files" in section, "a vitest launcher config names the owner records and live Files its npm contexts come from")
             records = [file for file in target[DefaultInfo].default_runfiles.files.to_list() if file.basename.endswith(".owner.json")]

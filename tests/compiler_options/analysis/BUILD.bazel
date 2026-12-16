@@ -72,6 +72,7 @@ load(
     "shadowed_runtime_scope_test",
     "source_publication_identity_test",
 )
+load(":npm_context_expectation.bzl", "npm_context_expectation")
 
 package(default_visibility = ["//:__pkg__"])
 
@@ -207,6 +208,37 @@ ts_binary(
         ("twin", ":native_context_emitted", ":native_context_twin_test"),
     ]
 ]
+
+# A vitest launcher derives its npm contexts when the test starts, so the same
+# check runs over the records and lists these tests write.
+[
+    npm_context_expectation(
+        name = "npm_context_" + name,
+        testonly = True,
+        importer = ":node_modules",
+        producer = producer,
+        source = ":borrowed_scalar_source",
+        test = subject,
+    )
+    for name, producer, subject in [
+        ("source", ":borrowed_importer_inputs", ":native_context_source_test"),
+        ("twin", ":native_context_emitted", ":native_context_twin_test"),
+    ]
+]
+
+go_test(
+    name = "npm_context_test",
+    size = "small",
+    srcs = ["npm_context_test.go"],
+    data = [
+        ":npm_context_source",
+        ":npm_context_twin",
+    ],
+    deps = [
+        "//ts/tools/runtimeview",
+        "@io_bazel_rules_go//go/runfiles",
+    ],
+)
 
 # A subtree and a JavaScript source in one target. The nested source sorts
 # first, so a strip prefix or rootDir taken from srcs[0] would be its directory.

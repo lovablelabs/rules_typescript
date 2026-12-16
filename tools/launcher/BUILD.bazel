@@ -18,7 +18,6 @@ go_library(
         "main.go",
         "node.go",
         "nodetest.go",
-        "owner_records.go",
         "plan.go",
         "reads.go",
         "resolve.go",
