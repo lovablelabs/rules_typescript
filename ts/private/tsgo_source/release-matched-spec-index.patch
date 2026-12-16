@@ -1,0 +1,87 @@
+--- a/internal/tsoptions/tsconfigparsing.go
++++ b/internal/tsoptions/tsconfigparsing.go
+@@ -5,6 +5,7 @@
+ 	"reflect"
+ 	"slices"
+ 	"strings"
++	"sync"
+ 
+ 	"github.com/microsoft/typescript-go/internal/ast"
+ 	"github.com/microsoft/typescript-go/internal/collections"
+@@ -98,6 +99,19 @@
+ 	validatedFilesSpecBeforeSubstitution    []string
+ 	validatedIncludeSpecsBeforeSubstitution []string
+ 	isDefaultIncludeSpec                    bool
++	matchCache                              *specMatchCache
++}
++
++// specMatchCache holds what getMatchedFileSpec and getMatchedIncludeSpec
++// build from the specs, for the path options of the first call.
++type specMatchCache struct {
++	filesOnce    sync.Once
++	filesOptions tspath.ComparePathsOptions
++	files        map[tspath.Path]int
++
++	includeOnce    sync.Once
++	includeOptions tspath.ComparePathsOptions
++	include        []*vfsmatch.SpecMatcher
+ }
+ 
+ func (c *configFileSpecs) matchesExclude(fileName string, comparePathsOptions tspath.ComparePathsOptions) bool {
+@@ -123,6 +137,23 @@
+ 	if len(c.validatedIncludeSpecs) == 0 {
+ 		return ""
+ 	}
++	if cache := c.matchCache; cache != nil {
++		cache.includeOnce.Do(func() {
++			cache.includeOptions = comparePathsOptions
++			cache.include = make([]*vfsmatch.SpecMatcher, len(c.validatedIncludeSpecs))
++			for index, spec := range c.validatedIncludeSpecs {
++				cache.include[index] = vfsmatch.NewSpecMatcher([]string{spec}, comparePathsOptions.CurrentDirectory, vfsmatch.UsageFiles, comparePathsOptions.UseCaseSensitiveFileNames)
++			}
++		})
++		if cache.includeOptions == comparePathsOptions {
++			for index, includeMatcher := range cache.include {
++				if includeMatcher != nil && includeMatcher.MatchString(fileName) {
++					return c.validatedIncludeSpecsBeforeSubstitution[index]
++				}
++			}
++			return ""
++		}
++	}
+ 	for index, spec := range c.validatedIncludeSpecs {
+ 		includeMatcher := vfsmatch.NewSpecMatcher([]string{spec}, comparePathsOptions.CurrentDirectory, vfsmatch.UsageFiles, comparePathsOptions.UseCaseSensitiveFileNames)
+ 		if includeMatcher != nil && includeMatcher.MatchString(fileName) {
+@@ -137,6 +168,24 @@
+ 		return ""
+ 	}
+ 	filePath := tspath.ToPath(fileName, comparePathsOptions.CurrentDirectory, comparePathsOptions.UseCaseSensitiveFileNames)
++	if cache := c.matchCache; cache != nil {
++		cache.filesOnce.Do(func() {
++			cache.filesOptions = comparePathsOptions
++			cache.files = make(map[tspath.Path]int, len(c.validatedFilesSpec))
++			for index, spec := range c.validatedFilesSpec {
++				specPath := tspath.ToPath(spec, comparePathsOptions.CurrentDirectory, comparePathsOptions.UseCaseSensitiveFileNames)
++				if _, seen := cache.files[specPath]; !seen {
++					cache.files[specPath] = index
++				}
++			}
++		})
++		if cache.filesOptions == comparePathsOptions {
++			if index, ok := cache.files[filePath]; ok {
++				return c.validatedFilesSpecBeforeSubstitution[index]
++			}
++			return ""
++		}
++	}
+ 	for index, spec := range c.validatedFilesSpec {
+ 		if tspath.ToPath(spec, comparePathsOptions.CurrentDirectory, comparePathsOptions.UseCaseSensitiveFileNames) == filePath {
+ 			return c.validatedFilesSpecBeforeSubstitution[index]
+@@ -1320,6 +1369,7 @@
+ 		validatedFilesSpecBeforeSubstitution,
+ 		validatedIncludeSpecsBeforeSubstitution,
+ 		isDefaultIncludeSpec,
++		&specMatchCache{},
+ 	}
+ 
+ 	if sourceFile != nil {

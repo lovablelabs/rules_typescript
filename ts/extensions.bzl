@@ -35,6 +35,11 @@ _LISTING_GO_MOD = Label("//gazelle/tsgolisting:go.mod")
 # Gazelle lists in process through the release's own source: none of the
 # compiler's patches, whose listings differ from the release binary's.
 _TSGO_RELEASE_REPO = "typescript_go_release"
+
+# Speed only: each leaves every listing as the release binary prints it.
+_TSGO_RELEASE_PATCHES = [
+    Label("//ts/private/tsgo_source:release-matched-spec-index.patch"),
+]
 _TSGO_SOURCE_PATCHES = [
     Label("//ts/private/tsgo_source:isolated-declarations-bound-expando.patch"),
     Label("//ts/private/tsgo_source:module-augmentation-include-reason.patch"),
@@ -144,6 +149,8 @@ def _tsgo_source(module_ctx):
         build_directives = ["gazelle:go_visibility //visibility:public"],
         build_file_generation = "on",
         importpath = release.path,
+        patch_args = ["-p1"],
+        patches = _TSGO_RELEASE_PATCHES,
         sum = release.sum,
         version = release.version,
     )
