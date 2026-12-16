@@ -76,7 +76,8 @@ scopes, canonical links and npm lookups, for a consumer that reads them at
 execution. A vitest `ts_test`'s launcher derives the test's npm lookup contexts
 from them, and a compile's package-scope actions read their module targets from
 them. A consumer writes the file itself for a record without one, so a custom
-producer need not supply it.
+producer need not supply it. Consumers read the file, not the record's fields, so
+a producer that rebuilds a record from another one drops `record_file`.
 
 Optional `runtime_scopes` is a tuple of immutable `(original scope File,
 runtime File)` pairs, separate from module mappings. Consumers reuse a pair

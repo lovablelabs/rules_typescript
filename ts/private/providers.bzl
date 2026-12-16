@@ -105,7 +105,8 @@ store; a workspace member's hub view forwards the member's.
                   "module imports. Prior records may omit it. " +
                   "Optional record_file is the record's <name>.owner.json (owner_records.bzl): its modules, " +
                   "package scopes, links and npm lookups for a consumer that reads them at execution. " +
-                  "A consumer writes the file itself for a record without one. " +
+                  "A consumer writes the file itself for a record without one, and reads the file " +
+                  "rather than the struct, so a producer that rebuilds a record drops record_file. " +
                   "An npm package's declarations reach a " +
                   "consumer through `npm_files`, not through a record.",
     },

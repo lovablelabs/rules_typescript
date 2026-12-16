@@ -207,7 +207,7 @@ def _previous_dev_npm_owner_impl(ctx):
     info = ctx.attr.dep[TsInfo]
     fields = {field: getattr(info, field) for field in dir(info) if field not in ["to_json", "to_proto"]}
     fields["owners"] = depset([
-        struct(**{field: getattr(owner, field) for field in dir(owner) if field not in ["npm_bindings", "to_json", "to_proto"]})
+        struct(**{field: getattr(owner, field) for field in dir(owner) if field not in ["npm_bindings", "record_file", "to_json", "to_proto"]})
         for owner in info.owners.to_list()
     ])
     return [ctx.attr.dep[DefaultInfo], TsInfo(**fields)]
