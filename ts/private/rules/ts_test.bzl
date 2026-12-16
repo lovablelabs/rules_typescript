@@ -27,6 +27,7 @@ load(
     "validate_runfiles_modules",
 )
 load("//ts/private:node_modules.bzl", "importer_chain", "importer_linking", "npm_closure", "npm_hoist_links", "own_package_name", "runfiles_dir", "runtime_npm_contexts")
+load("//ts/private:owner_records.bzl", "owner_record_files")
 load("//ts/private:providers.bzl", "NodeModulesInfo", "NpmLinkInfo", "NpmPackageInfo", "TsInfo", "TsTestRunnerInfo", "canonical_runtime_file", "is_javascript", "require_emitted_inputs", "require_runtime_scopes", "runtime_links", "runtime_mappings", "runtime_scope_destinations", "runtime_scope_index")
 load(
     "//ts/private:runtime.bzl",
@@ -78,6 +79,41 @@ def _package_sources(ctx, program, runtime_path):
         for source in depset(transitive = source_sets).to_list()
         if source not in replaced
     ])]
+
+def _short_path(file):
+    return file.short_path
+
+def _available_file(file):
+    return "o " + file.short_path
+
+def _available_path(demand):
+    return "y " + demand[0]
+
+def _npm_context_lists(ctx, program, owners, live, available):
+    """The lists a vitest launcher derives the test's npm contexts from: (owner records list, live files list, owner records).
+
+    The live list holds the Files _runtime_demands admits, by exec path: "m" for a module File, which the
+    launcher reads through the records' canonical links, "d" for runtime sources and data. It also holds
+    where a package scope's manifest counts as present, as in runtime_npm_contexts: "o" for an ordinary
+    File by short path, "y" for a demanded runfiles path. Both lists expand at execution.
+    """
+    records = owner_record_files(ctx, owners, "runtime_owners")
+    records_list = ctx.actions.declare_file(ctx.label.name + "_owner_records.txt")
+    args = ctx.actions.args()
+    args.set_param_file_format("multiline")
+    args.add_all(records, map_each = _short_path)
+    ctx.actions.write(records_list, args)
+
+    live_list = ctx.actions.declare_file(ctx.label.name + "_live_files.txt")
+    args = ctx.actions.args()
+    args.set_param_file_format("multiline")
+    modules = program.runtime_inputs.values() + [file for file in ctx.files.data if is_javascript(file) and file.is_source]
+    args.add_all(depset(modules, transitive = [live.js], order = "postorder"), format_each = "m %s", expand_directories = False)
+    args.add_all(depset(transitive = [live.sources] + live.data, order = "postorder"), format_each = "d %s", expand_directories = False)
+    args.add_all(depset(available.files, transitive = available.sets, order = "postorder"), map_each = _available_file, expand_directories = False)
+    args.add_all(available.demanded, map_each = _available_path)
+    ctx.actions.write(live_list, args)
+    return records_list, live_list, depset(records, order = "postorder")
 
 def _chain(ctx, program):
     return struct(
@@ -484,7 +520,19 @@ def _ts_test_impl(ctx):
 
     section = dict(launched.section)
     context_inputs = []
-    if launched.mode in ["node", "node_test", "vitest"]:
+    owner_records = depset()
+    if launched.mode == "vitest":
+        records_list, live_list, owner_records = _npm_context_lists(
+            ctx,
+            program,
+            owners,
+            struct(js = runtime_js, sources = runtime_sources, data = runtime_data_sets),
+            struct(files = program_outputs + launched.files, sets = [launched.transitive_files] + package_sources, demanded = list(demanded)),
+        )
+        section["owner_records"] = rlocation_path(ctx, records_list)
+        section["live_files"] = rlocation_path(ctx, live_list)
+        context_inputs = [records_list, live_list]
+    elif launched.mode in ["node", "node_test"]:
         available = {path: file for file, path in ordinary.items()} | dict(demanded)
         contexts, binding_sets, context_inputs = runtime_npm_contexts(ctx, struct(owners = owner_sets), module_paths, available, links)
         if contexts:
@@ -513,7 +561,7 @@ def _ts_test_impl(ctx):
     runfiles = ctx.runfiles(
         files = files,
         transitive_files = depset(
-            transitive = [launched.transitive_files, chain.npm_files, config_npm_files] + [target[DefaultInfo].files for target in whole_config_importers] + [info.npm_files for info in data_infos] + package_sources,
+            transitive = [launched.transitive_files, chain.npm_files, config_npm_files, owner_records] + [target[DefaultInfo].files for target in whole_config_importers] + [info.npm_files for info in data_infos] + package_sources,
         ),
         symlinks = _layout_data(ctx, program.layout, [file for file in ctx.files.data if file not in data_outputs]) | launched.symlinks,
     )

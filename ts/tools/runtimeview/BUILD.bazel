@@ -4,6 +4,8 @@ go_library(
     name = "runtimeview",
     srcs = [
         "build.go",
+        "owner_records.go",
+        "scope_targets.go",
         "stage.go",
     ],
     importpath = "github.com/mikn/rules_typescript/ts/tools/runtimeview",
@@ -14,7 +16,9 @@ go_test(
     name = "runtimeview_test",
     srcs = [
         "build_test.go",
+        "owner_records_test.go",
         "place_npm_test.go",
+        "scope_targets_test.go",
         "stage_skip_test.go",
         "stage_tree_test.go",
         "symlinked_tmp_test.go",

@@ -65,6 +65,7 @@ over the same attributes.
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("//ts/private:node_modules.bzl", "importer_chain", "importer_linking", "npm_closure", "npm_hoist_links")
+load("//ts/private:owner_records.bzl", "owner_record_files", "write_owner_record")
 load(
     "//ts/private:providers.bzl",
     "NodeModulesInfo",
@@ -173,46 +174,41 @@ def _runtime_file(ctx, src, rel, relocate, copies = None):
         ctx.actions.symlink(output = staged, target_file = src)
     return staged
 
-def runtime_scope_targets(destinations, placements):
-    """The module targets of each scope destination.
+def runtime_scope_renames(destinations, projected):
+    """The (scope, destination) pairs whose staged scope rewrites the targets of the modules it governs.
+
+    A module's target is its path below the scope, from its source and from its runtime File; a staged
+    scope rewrites them when one of its modules differs, in file name or in a directory below the scope.
 
     Args:
-        destinations: the (scope, destination) pairs to collect targets for, as dict keys.
-        placements: the placements runtime_scope_projection returns.
+        destinations: the (scope, destination) pairs, as dict keys.
+        projected: the projections runtime_scope_projection returns, with whether one of their modules
+            changes file name.
 
     Returns:
-        {(scope, destination): [{"source": ..., "runtime": ...}]}, the modules in the order of placements.
+        {(scope, destination): True} for each pair that rewrites.
     """
     index = runtime_scope_index([scope for scope, _destination in destinations])
-    targets = {}
-
-    # The modules of one projection share their scopes' target lists and prefix lengths.
-    projected = {}
-    for projection, short_path, placed in placements:
-        scoped = projected.get(projection)
-        if scoped == None:
-            scoped = []
-            projected[projection] = scoped
-            workspace_root, directory, _runtime_directory, _runtime_separator, _retained = projection
-            source_depth = directory.count("/") + 1 if directory else 0
-            runtime_dir = placed.split("/")[:-1]
-            for depth, scopes in runtime_scope_ancestors(index, workspace_root, directory):
-                distance = source_depth - depth
-                if distance > len(runtime_dir):
-                    continue
-                for scope in scopes:
-                    destination = "/".join(runtime_dir[:len(runtime_dir) - distance] + [scope.basename])
-                    if (scope, destination) not in destinations:
-                        continue
-                    source_prefix = scope.short_path[:-len(scope.basename)]
-                    runtime_prefix = destination[:-len(scope.basename)]
-                    scoped.append((targets.setdefault((scope, destination), []), len(source_prefix), len(runtime_prefix)))
-        for scope_targets, source_prefix, runtime_prefix in scoped:
-            scope_targets.append({"source": "./" + short_path[source_prefix:], "runtime": "./" + placed[runtime_prefix:]})
-    return targets
+    renames = {}
+    for projection, renamed in projected.items():
+        workspace_root, directory, runtime_directory, runtime_separator, _retained = projection
+        source_dir = directory.split("/") if directory else []
+        runtime_dir = runtime_directory.split("/") if runtime_separator else []
+        for depth, scopes in runtime_scope_ancestors(index, workspace_root, directory):
+            distance = len(source_dir) - depth
+            if distance > len(runtime_dir):
+                continue
+            kept = len(runtime_dir) - distance
+            if not renamed and source_dir[depth:] == runtime_dir[kept:]:
+                continue
+            for scope in scopes:
+                destination = "/".join(runtime_dir[:kept] + [scope.basename])
+                if (scope, destination) in destinations:
+                    renames[(scope, destination)] = True
+    return renames
 
 def runtime_scope_projection(candidates, module_pairs, preserve_sources, available):
-    """The scope destinations the module pairs reach, and where each pair is placed.
+    """The scope destinations the module pairs reach, and the projections that reach them.
 
     The modules of one source directory placed in one runtime directory reach the same destinations, so the
     first module of each projection finds them for the rest. A projection is (source workspace root, source
@@ -225,30 +221,31 @@ def runtime_scope_projection(candidates, module_pairs, preserve_sources, availab
         available: the runtime Files that are placed, by path.
 
     Returns:
-        ({(scope, destination): True}, [(projection, source short_path, runtime path)]): the destinations in
-        the order the modules reach them, and one placement per module pair for runtime_scope_targets.
+        ({(scope, destination): True}, {projection: renamed}): the destinations in the order the modules
+        reach them, and each projection with whether one of its modules changes file name.
     """
     destinations = {}
     projected = {}
-    placements = []
     for source, runtime in module_pairs:
         placed = runtime.path
         short_path = source.short_path
         retained = preserve_sources and runtime == source
-        runtime_directory, runtime_separator, _basename = placed.rpartition("/")
+        runtime_directory, runtime_separator, basename = placed.rpartition("/")
         projection = (source.owner.workspace_root, short_path.rpartition("/")[0], runtime_directory, runtime_separator, retained)
-        placements.append((projection, short_path, placed))
+        renamed = basename != source.basename
         if projection in projected:
+            if renamed:
+                projected[projection] = True
             continue
-        projected[projection] = True
+        projected[projection] = renamed
         for scope, destination in runtime_scope_destinations(candidates, source, placed).items():
             if retained and destination not in available:
                 destination = runtime_scope_destinations(runtime_scope_index([scope]), source, _logical_path(runtime)).get(scope)
             if destination != None:
                 destinations[(scope, destination)] = True
-    return destinations, placements
+    return destinations, projected
 
-def _runtime_scope_data(ctx, scopes, module_scopes, direct_data, dependency_data, data_sources, incoming_scopes, module_pairs, preserve_sources, canonical_links):
+def _runtime_scope_data(ctx, scopes, module_scopes, direct_data, dependency_data, data_sources, incoming_scopes, module_pairs, preserve_sources, canonical_links, module_pairs_list):
     available = {file.path: file for file in direct_data + dependency_data}
     provenance = {}
     for source, runtime in incoming_scopes + [pair for pair in module_pairs if pair[0] in module_scopes]:
@@ -265,12 +262,12 @@ def _runtime_scope_data(ctx, scopes, module_scopes, direct_data, dependency_data
     replaced = {}
     output_prefix = _bin_dir(ctx, ctx.label) + "/"
     candidates = runtime_scope_index(list(scopes) + module_scopes)
-    destinations, placements = runtime_scope_projection(candidates, module_pairs, preserve_sources, available)
+    destinations, projected = runtime_scope_projection(candidates, module_pairs, preserve_sources, available)
     placed_scopes = {scope: True for scope, _destination in destinations}
     for scope in scopes:
         if scope not in placed_scopes and scope.owner.package == ctx.label.package and scope.owner.workspace_root == ctx.label.workspace_root:
             destinations[(scope, output_prefix + _package_relative_path(scope, ctx.label.package))] = True
-    scope_targets = runtime_scope_targets(destinations, placements)
+    renames = runtime_scope_renames(destinations, projected)
     for scope, destination in destinations:
         placed = available.get(destination)
         origins = provenance.get(placed, {})
@@ -285,14 +282,13 @@ def _runtime_scope_data(ctx, scopes, module_scopes, direct_data, dependency_data
                 destination,
                 occupant,
             ))
-        targets = scope_targets.get((scope, destination), [])
         if placed == None:
             if scope not in scopes or not destination.startswith(output_prefix):
                 continue
             rel = destination[len(output_prefix):]
-            if any([target["source"] != target["runtime"] for target in targets]):
+            if (scope, destination) in renames:
                 placed = ctx.actions.declare_file(rel)
-                manifest_action(ctx, scope, placed, runtime_targets = targets)
+                manifest_action(ctx, scope, placed, scope_pairs = module_pairs_list())
             else:
                 placed = _runtime_file(ctx, scope, rel, True)
                 if placed != scope:
@@ -302,7 +298,7 @@ def _runtime_scope_data(ctx, scopes, module_scopes, direct_data, dependency_data
             published[(scope, placed)] = True
             staged.append(placed)
         else:
-            checks.append(struct(source = scope, runtime = placed, targets = targets))
+            checks.append(struct(source = scope, runtime = placed, module_pairs = module_pairs_list()))
         if placed != scope and placed.short_path == scope.short_path:
             replaced[scope] = True
     return (
@@ -311,6 +307,33 @@ def _runtime_scope_data(ctx, scopes, module_scopes, direct_data, dependency_data
         tuple([pair for pair in published if pair[1] not in replaced]),
         checks,
     )
+
+def _module_pair_line(pair):
+    source, runtime = pair
+    return "p {}\t{}\t{}".format(source.short_path, source.owner.workspace_root, runtime.path)
+
+def _module_pairs_list(ctx, own_pairs, records, runtime_files, data_files, retained, staged, links):
+    """Writes the list the scope actions read the compile's module pairs from (runtimeview.ReadModulePairs).
+
+    Own pairs are listed. A dependency's owner record supplies the pairs compile_program projects: its
+    module pairs whose runtime File is listed runtime or data, and its JavaScript pairs, assets included,
+    whose runtime File is listed data, retained or staged. The list expands at execution.
+
+    Returns:
+        struct(list, records): the list, and a depset of the owner record Files it names.
+    """
+    pairs_list = ctx.actions.declare_file(ctx.label.name + ".module_pairs.txt")
+    args = ctx.actions.args()
+    args.set_param_file_format("multiline")
+    args.add_all(own_pairs, map_each = _module_pair_line)
+    args.add_all(records, format_each = "r %s")
+    args.add_all(runtime_files, format_each = "l %s", expand_directories = False)
+    args.add_all(data_files, format_each = "d %s", expand_directories = False)
+    args.add_all(retained, format_each = "t %s", expand_directories = False)
+    args.add_all(staged, format_each = "s %s", expand_directories = False)
+    args.add_all(links, format_each = "a %s", expand_directories = False)
+    ctx.actions.write(pairs_list, args)
+    return struct(list = pairs_list, records = depset(records))
 
 def _record_label(record):
     text = getattr(record, "label", "")
@@ -717,6 +740,7 @@ def compile_program(
     own_importers = source_importers.keys() + own_importers
     dependency_importers = {}
     dependency_owners = depset(transitive = owner_sets).to_list()
+    dependency_data_sets = list(transitive_data_sets)
     dependency_data = depset(transitive = transitive_data_sets, order = "postorder").to_list()
     for record in dependency_owners:
         for directory in record.importers:
@@ -1076,15 +1100,14 @@ def compile_program(
             runtime_files[source] = runtime
     runtime_files.update({src: outputs[0] for src, outputs in emitted.items()})
     linked_modules = []
-
-    # A dependency record holds a mapping only for a runtime File its own target produced (ts-compile.md, Sources).
-    held_mappings = {
-        (source, runtime): True
-        for record in dependency_owners
-        for source, runtime in getattr(record, "runtime_files", ())
-        if label_text(runtime.owner) == _record_label(record)
-    }
     if layout.moved:
+        # A dependency record holds a mapping only for a runtime File its own target produced (ts-compile.md, Sources).
+        held_mappings = {}
+        for record in dependency_owners:
+            label = _record_label(record)
+            for source, runtime in getattr(record, "runtime_files", ()):
+                if label_text(runtime.owner) == label:
+                    held_mappings[(source, runtime)] = True
         placement_links = runtime_links(dependency_owners + [struct(canonical_links = tuple(canonical_links))])
         occupied = {file.path: canonical_runtime_file(file, placement_links) for file in runtime_sources + js_outputs + js_passthrough + data_staged + dts_outputs + published_dts}
         runtime_pairs = dependency_pairs + [(src, input_canonical[src]) for src in js_srcs if input_canonical[src] in known_publications]
@@ -1180,15 +1203,35 @@ def compile_program(
         ]
         manifest_action(ctx, manifest_source, manifest, tsx_extension if emit else None, targets, declaration_targets if emit else None)
     module_pairs = runtime_files.items() + dependency_pairs + linked_modules
+    asset_mappings = runtime_mappings(
+        [struct(asset_files = tuple(asset_files), canonical_links = tuple(canonical_links))] + dependency_owners,
+        {file: True for file in data_staged + dependency_data},
+    )
+    own_scope_pairs = runtime_files.items() + linked_modules + [pair for pair in asset_mappings[0][1] if is_javascript(pair[1])]
     module_pairs += [
         (source, runtime)
-        for _owner, pairs in runtime_mappings(
-            [struct(asset_files = tuple(asset_files), canonical_links = tuple(canonical_links))] + dependency_owners,
-            {file: True for file in data_staged + dependency_data},
-        )
+        for _owner, pairs in asset_mappings
         for source, runtime in pairs
         if is_javascript(runtime) and (source, runtime) not in module_pairs
     ]
+    declaration_pairs = [(source, declaration) for source, declaration in declaration_files.items() if source not in runtime_files]
+    pairs_lists = []
+    pairs_list_inputs = struct(
+        own = own_scope_pairs + declaration_pairs,
+        runtime = depset(transitive = transitive_js_sets + runtime_source_sets, order = "postorder"),
+        data = depset(transitive = dependency_data_sets, order = "postorder"),
+        retained = list(retained_data.keys()),
+        staged = list(data_staged),
+        links = [link for link, _canonical in canonical_links],
+    )
+
+    def module_pairs_list():
+        if not pairs_lists:
+            i = pairs_list_inputs
+            records = owner_record_files(ctx, dependency_owners, "scope_owners")
+            pairs_lists.append(_module_pairs_list(ctx, i.own, records, i.runtime, i.data, i.retained, i.staged, i.links))
+        return pairs_lists[0]
+
     module_sources = {source: True for source, _runtime in module_pairs}
     runtime_scopes = {file: True for file in scope_inputs if file not in module_sources}
     incoming_data = {file: True for file in data_sources.keys() + data_staged + dependency_data}
@@ -1214,9 +1257,10 @@ def compile_program(
         dependency_data,
         data_sources,
         incoming_scopes,
-        module_pairs + [(source, declaration) for source, declaration in declaration_files.items() if source not in runtime_files],
+        module_pairs + declaration_pairs,
         preserve_sources = not emit and not layout.moved,
         canonical_links = canonical_links,
+        module_pairs_list = module_pairs_list,
     )
     if any([scope in incoming_data for scope in replaced_scopes]):
         transitive_data_sets = [depset([
@@ -1252,33 +1296,34 @@ def compile_program(
         src if src.is_source else data_sources.get(src, src)
         for src in data_srcs
     ] + as_built + type_inputs + package_scopes
-    owners = depset(
-        [struct(
-            label = label_text(ctx.label),
-            files = depset(
-                check_srcs + dts_outputs + published_dts + declaration_links + data_staged + as_built + type_inputs + package_scopes,
-            ),
-            source_files = depset([file for file in editor_inputs if file.is_source], order = "postorder"),
-            generated_inputs = depset([file for file in editor_inputs if not file.is_source], order = "postorder"),
-            declarations = direct_dts,
-            # Borrowed declarations stay at source paths, so consumers without the as-built manifest need the original scope.
-            # A program that declares publishes its declarations; one that does
-            # not publishes the sources a dependent compiles instead, whether or
-            # not it emits JavaScript -- emitted .js alone leaves a dependent's
-            # import at an implicit any (TS7016).
-            type_inputs = depset(type_inputs + package_scopes, transitive = [direct_dts if declarations else depset(check_srcs)], order = "postorder"),
-            runtime_files = tuple(runtime_files.items()),
-            declaration_files = tuple(declaration_files.items()),
-            canonical_links = tuple(canonical_links),
-            asset_files = tuple(asset_files),
-            runtime_scopes = scope_pairs,
-            scope_manifest = manifest if replaced_scope else None,
-            replaced_scope = replaced_scope,
-            importers = tuple(own_importers),
-            npm_bindings = tuple({(selected.name, selected.link.link, selected.link.store.tree): True for selected in lookup_npm}),
-        )],
-        transitive = owner_sets,
+    record_file = ctx.actions.declare_file(ctx.label.name + ".owner.json")
+    own_record = struct(
+        label = label_text(ctx.label),
+        files = depset(
+            check_srcs + dts_outputs + published_dts + declaration_links + data_staged + as_built + type_inputs + package_scopes,
+        ),
+        source_files = depset([file for file in editor_inputs if file.is_source], order = "postorder"),
+        generated_inputs = depset([file for file in editor_inputs if not file.is_source], order = "postorder"),
+        declarations = direct_dts,
+        # Borrowed declarations stay at source paths, so consumers without the as-built manifest need the original scope.
+        # A program that declares publishes its declarations; one that does
+        # not publishes the sources a dependent compiles instead, whether or
+        # not it emits JavaScript -- emitted .js alone leaves a dependent's
+        # import at an implicit any (TS7016).
+        type_inputs = depset(type_inputs + package_scopes, transitive = [direct_dts if declarations else depset(check_srcs)], order = "postorder"),
+        runtime_files = tuple(runtime_files.items()),
+        declaration_files = tuple(declaration_files.items()),
+        canonical_links = tuple(canonical_links),
+        asset_files = tuple(asset_files),
+        runtime_scopes = scope_pairs,
+        scope_manifest = manifest if replaced_scope else None,
+        replaced_scope = replaced_scope,
+        importers = tuple(own_importers),
+        npm_bindings = tuple({(selected.name, selected.link.link, selected.link.store.tree): True for selected in lookup_npm}),
+        record_file = record_file,
     )
+    write_owner_record(ctx, own_record, record_file)
+    owners = depset([own_record], transitive = owner_sets)
 
     # tsc reads a JSON src on its own: an import resolves to it, and the nearest
     # package.json decides a module's format and the package's own name.

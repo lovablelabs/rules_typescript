@@ -2,7 +2,7 @@
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load("//ts/private:providers.bzl", "require_runtime_scopes", "runtime_scope_ancestors", "runtime_scope_destinations", "runtime_scope_index")
-load("//ts/private/rules:ts_compile.bzl", "runtime_scope_projection", "runtime_scope_targets")
+load("//ts/private/rules:ts_compile.bzl", "runtime_scope_projection", "runtime_scope_renames")
 
 def _linear_destinations(scopes, source, runtime_path):
     source_dir = source.short_path.split("/")[:-1]
@@ -142,10 +142,15 @@ def _runtime_scope_projection_test(ctx):
         for module_pairs in [subset, reversed(subset)]:
             for preserve_sources in [False, True]:
                 for available in [{}, {"bin/app/package.json": scopes[1]}]:
-                    destinations, placements = runtime_scope_projection(candidates, module_pairs, preserve_sources, available)
+                    destinations, projected = runtime_scope_projection(candidates, module_pairs, preserve_sources, available)
                     expected = _per_module_destinations(candidates, module_pairs, preserve_sources, available)
+                    renames = {
+                        pair: True
+                        for pair, targets in _per_module_targets(expected, module_pairs).items()
+                        if [target for target in targets if target["source"] != target["runtime"]]
+                    }
                     compared += 1
-                    if destinations.items() != expected.items() or runtime_scope_targets(destinations, placements).items() != _per_module_targets(expected, module_pairs).items():
+                    if destinations.items() != expected.items() or runtime_scope_renames(destinations, projected) != renames:
                         mismatches.append(([source.short_path for source, _runtime in module_pairs], preserve_sources, available.keys()))
     asserts.equals(env, [], mismatches[:3], "module sets that project differently, of {}".format(compared))
     return unittest.end(env)

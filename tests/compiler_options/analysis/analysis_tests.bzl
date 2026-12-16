@@ -116,13 +116,18 @@ def _runtime_npm_context_impl(ctx):
             binding_sets = spec["npm_binding_sets"]
             modules = spec["modules"]
         else:
-            contexts = config[config["mode"]].get("npm_contexts", [])
-            binding_sets = config[config["mode"]].get("npm_binding_sets", [])
+            # The launcher derives these contexts when the test starts; npm_context_test checks them.
+            section = config[config["mode"]]
+            asserts.true(env, "owner_records" in section and "live_files" in section, "a vitest launcher config names the owner records and live Files its npm contexts come from")
+            records = [file for file in target[DefaultInfo].default_runfiles.files.to_list() if file.basename.endswith(".owner.json")]
+            asserts.true(env, len(records) >= len(info.owners.to_list()), "every owner record of the producer reaches the launcher's runfiles as a file")
+            contexts = None
             modules = config["runtime_modules"]
-        contexts = [context for context in contexts if context["source"] == source.short_path and context["module"] == coordinate]
-        asserts.equals(env, 1, len(contexts), "the admitted source retains one context at its execution coordinate")
-        if contexts:
-            asserts.equals(env, rlocation_path(ctx, source_store), binding_sets[contexts[0]["bindings_set"]].get("@types/culori"), "the context retains the source's exact store, not the consumer's version")
+        if contexts != None:
+            contexts = [context for context in contexts if context["source"] == source.short_path and context["module"] == coordinate]
+            asserts.equals(env, 1, len(contexts), "the admitted source retains one context at its execution coordinate")
+            if contexts:
+                asserts.equals(env, rlocation_path(ctx, source_store), binding_sets[contexts[0]["bindings_set"]].get("@types/culori"), "the context retains the source's exact store, not the consumer's version")
         asserts.true(env, coordinate in modules, "npm context is anchored to an admitted runtime module")
     runfiles = target[DefaultInfo].default_runfiles
     visible = runfiles_scope_paths(ctx, runfiles, [coordinate])

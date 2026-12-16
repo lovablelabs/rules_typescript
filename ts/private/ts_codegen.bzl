@@ -87,10 +87,12 @@ When node_modules is set, ts_codegen automatically sets:
   TS_CODEGEN_NODE_MODULES → same path (for scripts that fork child processes)
 """
 
+load("//ts/private:owner_records.bzl", "write_owner_record")
 load(
     "//ts/private:providers.bzl",
     "NodeModulesInfo",
     "NpmLinkInfo",
+    "owner_record",
     "ts_info",
 )
 load("//ts/private:runtime.bzl", "JS_TOOL_TOOLCHAIN_TYPE", "get_js_tool")
@@ -208,17 +210,17 @@ def _ts_codegen_impl(ctx):
         js = depset([f for f in outs if f.extension in _JS_EXTENSIONS])
         declarations = depset([f for f in outs if f.basename.endswith(_DECLARATION_SUFFIXES)])
     data = depset([f for f in ctx.outputs.outs if f.extension == "json"], order = "postorder")
-    return [
-        DefaultInfo(files = files),
-        ts_info(
-            js = js,
-            declarations = declarations,
-            data = data,
-            label = ctx.label,
-            source_files = depset(),
-            generated_inputs = declarations,
-        ),
-    ]
+    record = owner_record(
+        ctx.label,
+        js = js,
+        declarations = declarations,
+        data = data,
+        source_files = depset(),
+        generated_inputs = declarations,
+        record_file = ctx.actions.declare_file(ctx.label.name + ".owner.json"),
+    )
+    write_owner_record(ctx, record, record.record_file)
+    return [DefaultInfo(files = files), ts_info(js = js, declarations = declarations, data = data, owner = record)]
 
 # ─── Rule declaration ──────────────────────────────────────────────────────────
 

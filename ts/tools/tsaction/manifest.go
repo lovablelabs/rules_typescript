@@ -13,6 +13,8 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+
+	"github.com/mikn/rules_typescript/ts/tools/runtimeview"
 )
 
 func runManifest(args []string) error {
@@ -20,6 +22,8 @@ func runManifest(args []string) error {
 	tsx := flags.String("tsx", ".js",
 		"the extension a .tsx emits: .js, or .jsx under jsx: preserve")
 	runtimeTargets := flags.String("runtime_targets", "", "declared source-to-runtime package targets as JSON; preserve the authored package format")
+	scopeTarget := flags.String("scope_target", "", "a package scope placed at OUT, its short path and repository as JSON; its targets come from -module_pairs")
+	modulePairs := flags.String("module_pairs", "", "the module pairs list -scope_target reads its targets from")
 	declarationTargets := flags.String("declaration_targets", "", "exact source-to-declaration package targets as JSON")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -32,11 +36,19 @@ func runManifest(args []string) error {
 		return err
 	}
 	var out []byte
-	if *runtimeTargets == "" {
+	if *runtimeTargets == "" && *scopeTarget == "" {
 		out, err = manifestAsBuilt(data, *tsx)
 	} else {
 		var targets []runtimeTarget
-		if err := json.Unmarshal([]byte(*runtimeTargets), &targets); err != nil {
+		if *scopeTarget != "" {
+			var check runtimeScopeCheck
+			if err := json.Unmarshal([]byte(*scopeTarget), &check); err != nil {
+				return err
+			}
+			if targets, err = scopeTargets(*modulePairs, check.Scope, check.ScopeRoot, flags.Arg(1)); err != nil {
+				return err
+			}
+		} else if err := json.Unmarshal([]byte(*runtimeTargets), &targets); err != nil {
 			return err
 		}
 		var declarations []runtimeTarget
@@ -174,10 +186,29 @@ type runtimeTarget struct {
 	Runtime string `json:"runtime"`
 }
 
+// runtimeScopeCheck is a package scope and the copy of it placed for a compile's modules: Scope and
+// ScopeRoot name the scope File by short path and repository, Runtime is where it is placed.
 type runtimeScopeCheck struct {
-	Source  string          `json:"source"`
-	Runtime string          `json:"runtime"`
-	Targets []runtimeTarget `json:"targets"`
+	Source    string `json:"source"`
+	Runtime   string `json:"runtime"`
+	Scope     string `json:"scope"`
+	ScopeRoot string `json:"scope_root"`
+}
+
+// scopeTargets reads a module pairs list and returns the targets a scope placed at destination governs.
+func scopeTargets(modulePairs, scope, scopeRoot, destination string) ([]runtimeTarget, error) {
+	if modulePairs == "" {
+		return nil, errors.New("a runtime package scope needs -module_pairs")
+	}
+	pairs, err := runtimeview.ReadModulePairs(modulePairs)
+	if err != nil {
+		return nil, err
+	}
+	var targets []runtimeTarget
+	for _, target := range runtimeview.ScopeTargets(pairs, scope, scopeRoot, destination) {
+		targets = append(targets, runtimeTarget(target))
+	}
+	return targets, nil
 }
 
 func runtimeManifestTarget(target, role, pointer string, targets []runtimeTarget) (string, bool, error) {
@@ -252,20 +283,34 @@ func projectManifestTarget(target, pointer string, targets []runtimeTarget) (str
 	return projected, constrained, nil
 }
 
-func validateRuntimeScopes(checks []string) error {
+func validateRuntimeScopes(checks []string, modulePairs string) error {
+	if len(checks) == 0 {
+		return nil
+	}
+	if modulePairs == "" {
+		return errors.New("runtime package scopes need -module_pairs")
+	}
+	pairs, err := runtimeview.ReadModulePairs(modulePairs)
+	if err != nil {
+		return err
+	}
 	for _, encoded := range checks {
 		var check runtimeScopeCheck
 		if err := json.Unmarshal([]byte(encoded), &check); err != nil {
 			return err
 		}
-		if err := validateRuntimeScope(check); err != nil {
+		var targets []runtimeTarget
+		for _, target := range runtimeview.ScopeTargets(pairs, check.Scope, check.ScopeRoot, check.Runtime) {
+			targets = append(targets, runtimeTarget(target))
+		}
+		if err := validateRuntimeScope(check, targets); err != nil {
 			return fmt.Errorf("runtime package scope %s from %s: %w", check.Runtime, check.Source, err)
 		}
 	}
 	return nil
 }
 
-func validateRuntimeScope(check runtimeScopeCheck) error {
+func validateRuntimeScope(check runtimeScopeCheck, targets []runtimeTarget) error {
 	source, err := os.ReadFile(check.Source)
 	if err != nil {
 		return err
@@ -277,7 +322,7 @@ func validateRuntimeScope(check runtimeScopeCheck) error {
 	expected := map[string]string{}
 	expectedStructure := runtimeManifestStructure{}
 	_, err = walkManifest(source, false, func(target, role, pointer string, key bool) (string, error) {
-		projected, constrained, err := runtimeManifestTarget(target, role, pointer, check.Targets)
+		projected, constrained, err := runtimeManifestTarget(target, role, pointer, targets)
 		if key {
 			return projected, err
 		}

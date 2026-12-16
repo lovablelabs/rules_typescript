@@ -44,6 +44,7 @@ bzl_library(
     name = "ts_codegen",
     srcs = ["ts_codegen.bzl"],
     deps = [
+        ":owner_records",
         ":providers",
         ":runtime",
     ],
@@ -101,6 +102,15 @@ bzl_library(
     deps = [
         ":providers",
         "//npm/private:store",
+    ],
+)
+
+bzl_library(
+    name = "owner_records",
+    srcs = ["owner_records.bzl"],
+    deps = [
+        ":node_modules",
+        ":providers",
     ],
 )
 

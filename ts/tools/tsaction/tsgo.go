@@ -58,7 +58,8 @@ func runTsgo(args []string) error {
 	flags.Var(&manifests, "manifest",
 		"the as-built package.json of a direct dependency at or above this "+
 			"package, laid at its package's package.json unless an original source scope is present (repeatable)")
-	flags.Var(&runtimeScopes, "runtime_scope", "a package scope and its declared runtime targets as JSON (repeatable)")
+	flags.Var(&runtimeScopes, "runtime_scope", "a package scope, its placed copy and the scope's short path and repository as JSON (repeatable)")
+	modulePairs := flags.String("module_pairs", "", "the module pairs list the runtime scopes are checked against")
 	check := flags.String("check", "",
 		"the ownership manifest the --explainFiles listing is checked against; "+
 			"without it the run's output is relayed and nothing is parsed")
@@ -73,7 +74,7 @@ func runTsgo(args []string) error {
 	if *root == "" || len(cmdline) == 0 {
 		return errors.New("tsgo needs -root=DIR and a command after --")
 	}
-	if err := validateRuntimeScopes(runtimeScopes); err != nil {
+	if err := validateRuntimeScopes(runtimeScopes, *modulePairs); err != nil {
 		return err
 	}
 	var own *ownership

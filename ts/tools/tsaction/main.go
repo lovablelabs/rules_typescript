@@ -117,7 +117,8 @@ func stamp(args []string) error {
 	flags := flag.NewFlagSet("stamp", flag.ExitOnError)
 	out := flags.String("stamp", "", "file to create when validation and any command succeed")
 	var runtimeScopes stringList
-	flags.Var(&runtimeScopes, "runtime_scope", "a package scope and its declared runtime targets as JSON (repeatable)")
+	flags.Var(&runtimeScopes, "runtime_scope", "a package scope, its placed copy and the scope's short path and repository as JSON (repeatable)")
+	modulePairs := flags.String("module_pairs", "", "the module pairs list the runtime scopes are checked against")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -126,7 +127,7 @@ func stamp(args []string) error {
 		return errors.New("stamp needs -stamp=FILE and a command after -- or runtime scope checks")
 	}
 
-	if err := validateRuntimeScopes(runtimeScopes); err != nil {
+	if err := validateRuntimeScopes(runtimeScopes, *modulePairs); err != nil {
 		return err
 	}
 	if len(cmdline) > 0 {

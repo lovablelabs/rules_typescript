@@ -1308,11 +1308,12 @@ func TestFormatterPathsStayAbsoluteInsideProgramRoot(t *testing.T) {
 func TestProgramWithoutEmitRejectsScopeThatRewritesItsNativeTarget(t *testing.T) {
 	_, argv := newTsgoExecroot(t, "echo ran\n")
 	writeFile(t, binDir+"/pkg/package.json", `{"exports":"./lib.js"}`)
-	check, err := json.Marshal(runtimeScopeCheck{Source: "pkg/package.json", Runtime: binDir + "/pkg/package.json", Targets: []runtimeTarget{{"./lib.ts", "./lib.ts"}}})
+	check, err := json.Marshal(runtimeScopeCheck{Source: "pkg/package.json", Runtime: binDir + "/pkg/package.json", Scope: "pkg/package.json"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = runTsgo(tsgoArgs("-runtime_scope="+string(check), "--", "external/tsgo/tsc"))
+	pairs := scopeModulePairs(t, "pkg/package.json", binDir+"/pkg/package.json", []runtimeTarget{{"./lib.ts", "./lib.ts"}})
+	err = runTsgo(tsgoArgs("-runtime_scope="+string(check), "-module_pairs="+pairs, "--", "external/tsgo/tsc"))
 	if err == nil || !strings.Contains(err.Error(), "needs \"./lib.ts\"") {
 		t.Fatalf("error = %v", err)
 	}

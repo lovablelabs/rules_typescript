@@ -1,8 +1,10 @@
 # gazelle:ignore
 
+load("@io_bazel_rules_go//go:def.bzl", "go_test")
 load("//npm:defs.bzl", "node_modules")
 load("//tests:action_lines_tests.bzl", "action_lines_test")
 load("//ts:defs.bzl", "ts_compile", "ts_test")
+load(":owner_record.bzl", "owner_record")
 
 _SRCS = [
     "a/x.ts",
@@ -54,12 +56,13 @@ ts_test(
 action_lines_test(
     name = "emitted_scope_targets_test",
     expected = [
-        "TsManifest tests/compile_layout/nested_scope/a/b/package.json -runtime_targets=[{\"runtime\":\"./y.js\",\"source\":\"./y.ts\"},{\"runtime\":\"./c/z.js\",\"source\":\"./c/z.ts\"}]",
-        "TsManifest tests/compile_layout/nested_scope/a/package.json -runtime_targets=[{\"runtime\":\"./x.js\",\"source\":\"./x.ts\"},{\"runtime\":\"./b/y.js\",\"source\":\"./b/y.ts\"},{\"runtime\":\"./b/c/z.js\",\"source\":\"./b/c/z.ts\"}]",
+        "TsManifest tests/compile_layout/nested_scope/a/b/package.json -scope_target={\"runtime\":\"$(BINDIR)/tests/compile_layout/nested_scope/a/b/package.json\",\"scope\":\"tests/compile_layout/nested_scope/a/b/package.json\",\"scope_root\":\"\",\"source\":\"tests/compile_layout/nested_scope/a/b/package.json\"}",
+        "TsManifest tests/compile_layout/nested_scope/a/package.json -scope_target={\"runtime\":\"$(BINDIR)/tests/compile_layout/nested_scope/a/package.json\",\"scope\":\"tests/compile_layout/nested_scope/a/package.json\",\"scope_root\":\"\",\"source\":\"tests/compile_layout/nested_scope/a/package.json\"}",
     ],
     prefixes = [
         "-runtime_scope=",
         "-runtime_targets=",
+        "-scope_target=",
     ],
     target_under_test = ":emitted",
 )
@@ -67,8 +70,8 @@ action_lines_test(
 action_lines_test(
     name = "preserved_scope_checks_test",
     expected = [
-        "TsgoCheck tests/compile_layout/nested_scope/preserved.tscheck -runtime_scope={\"runtime\":\"tests/compile_layout/nested_scope/a/b/package.json\",\"source\":\"tests/compile_layout/nested_scope/a/b/package.json\",\"targets\":[{\"runtime\":\"./y.ts\",\"source\":\"./y.ts\"},{\"runtime\":\"./c/z.ts\",\"source\":\"./c/z.ts\"}]}",
-        "TsgoCheck tests/compile_layout/nested_scope/preserved.tscheck -runtime_scope={\"runtime\":\"tests/compile_layout/nested_scope/a/package.json\",\"source\":\"tests/compile_layout/nested_scope/a/package.json\",\"targets\":[{\"runtime\":\"./x.ts\",\"source\":\"./x.ts\"},{\"runtime\":\"./b/y.ts\",\"source\":\"./b/y.ts\"},{\"runtime\":\"./b/c/z.ts\",\"source\":\"./b/c/z.ts\"}]}",
+        "TsgoCheck tests/compile_layout/nested_scope/preserved.tscheck -runtime_scope={\"runtime\":\"tests/compile_layout/nested_scope/a/b/package.json\",\"scope\":\"tests/compile_layout/nested_scope/a/b/package.json\",\"scope_root\":\"\",\"source\":\"tests/compile_layout/nested_scope/a/b/package.json\"}",
+        "TsgoCheck tests/compile_layout/nested_scope/preserved.tscheck -runtime_scope={\"runtime\":\"tests/compile_layout/nested_scope/a/package.json\",\"scope\":\"tests/compile_layout/nested_scope/a/package.json\",\"scope_root\":\"\",\"source\":\"tests/compile_layout/nested_scope/a/package.json\"}",
     ],
     prefixes = [
         "-runtime_scope=",
@@ -87,19 +90,38 @@ action_lines_test(
         "npm_binding_sets",
         "npm_contexts",
     ],
-    output_suffix = ".json",
+    output_suffix = ".runtime.json",
     target_under_test = ":scoped_test",
 )
 
 action_lines_test(
     name = "scoped_test_scope_targets_test",
     expected = [
-        "TsEmit tests/compile_layout/nested_scope/a/b/c/z.test.js -runtime_scope={\"runtime\":\"$(BINDIR)/tests/compile_layout/nested_scope/a/b/package.json\",\"source\":\"tests/compile_layout/nested_scope/a/b/package.json\",\"targets\":[{\"runtime\":\"./c/z.test.js\",\"source\":\"./c/z.test.ts\"},{\"runtime\":\"./y.js\",\"source\":\"./y.ts\"},{\"runtime\":\"./c/z.js\",\"source\":\"./c/z.ts\"}]}",
-        "TsEmit tests/compile_layout/nested_scope/a/b/c/z.test.js -runtime_scope={\"runtime\":\"$(BINDIR)/tests/compile_layout/nested_scope/a/package.json\",\"source\":\"tests/compile_layout/nested_scope/a/package.json\",\"targets\":[{\"runtime\":\"./b/c/z.test.js\",\"source\":\"./b/c/z.test.ts\"},{\"runtime\":\"./x.js\",\"source\":\"./x.ts\"},{\"runtime\":\"./b/y.js\",\"source\":\"./b/y.ts\"},{\"runtime\":\"./b/c/z.js\",\"source\":\"./b/c/z.ts\"}]}",
+        "TsEmit tests/compile_layout/nested_scope/a/b/c/z.test.js -runtime_scope={\"runtime\":\"$(BINDIR)/tests/compile_layout/nested_scope/a/b/package.json\",\"scope\":\"tests/compile_layout/nested_scope/a/b/package.json\",\"scope_root\":\"\",\"source\":\"tests/compile_layout/nested_scope/a/b/package.json\"}",
+        "TsEmit tests/compile_layout/nested_scope/a/b/c/z.test.js -runtime_scope={\"runtime\":\"$(BINDIR)/tests/compile_layout/nested_scope/a/package.json\",\"scope\":\"tests/compile_layout/nested_scope/a/package.json\",\"scope_root\":\"\",\"source\":\"tests/compile_layout/nested_scope/a/package.json\"}",
     ],
     prefixes = [
         "-runtime_scope=",
         "-runtime_targets=",
     ],
     target_under_test = ":scoped_test",
+)
+
+owner_record(
+    name = "emitted_owner_record",
+    target = ":emitted",
+)
+
+go_test(
+    name = "nested_scope_test",
+    size = "small",
+    srcs = ["nested_scope_test.go"],
+    data = [
+        ":emitted",
+        ":emitted_owner_record",
+    ],
+    deps = [
+        "//tests/verify",
+        "//ts/tools/runtimeview",
+    ],
 )

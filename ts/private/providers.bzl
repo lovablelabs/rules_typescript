@@ -103,6 +103,10 @@ store; a workspace member's hub view forwards the member's.
                   "Optional npm_bindings retains (package name, importer link File, store tree File) " +
                   "facts for runtime lookup placement; it describes declared lookup contexts, not " +
                   "module imports. Prior records may omit it. " +
+                  "Optional record_file is the record's <name>.owner.json (owner_records.bzl): its modules, " +
+                  "package scopes, links and npm lookups for a consumer that reads them at execution. " +
+                  "A consumer writes the file itself for a record without one, and reads the file " +
+                  "rather than the struct, so a producer that rebuilds a record drops record_file. " +
                   "An npm package's declarations reach a " +
                   "consumer through `npm_files`, not through a record.",
     },
@@ -117,6 +121,35 @@ def label_text(label):
 
 def _or_direct(transitive, direct):
     return direct if transitive == None else transitive
+
+def owner_record(
+        label,
+        js = _EMPTY,
+        runtime_sources = _EMPTY,
+        declarations = _EMPTY,
+        data = _EMPTY,
+        sources = _EMPTY,
+        source_files = None,
+        generated_inputs = None,
+        record_file = None):
+    """The owner record of a target without first-party deps, as ts_info builds it from `label`."""
+
+    # Generated trees publish a canonical subtree; analysis cannot enumerate their modules.
+    runtime_files = depset(
+        [file for file in data.to_list() if file.extension == "json"],
+        transitive = [js, runtime_sources],
+    ).to_list()
+    return struct(
+        label = label_text(label),
+        files = depset(transitive = [sources, declarations, data]),
+        declarations = declarations,
+        type_inputs = declarations,
+        runtime_files = tuple([(file, file) for file in runtime_files]),
+        importers = (),
+        source_files = source_files,
+        generated_inputs = generated_inputs,
+        record_file = record_file,
+    )
 
 def ts_info(
         js = _EMPTY,
@@ -137,31 +170,30 @@ def ts_info(
         npm_view_files = _EMPTY,
         label = None,
         source_files = None,
-        generated_inputs = None):
+        generated_inputs = None,
+        record_file = None,
+        owner = None):
     """A TsInfo for a target without first-party deps: each closure it
-    leaves unsaid is the direct set, and `label` makes it the one owner."""
-    owners = _EMPTY
-    if label:
-        # Generated trees publish a canonical subtree; analysis cannot enumerate their modules.
-        runtime_files = depset(
-            [file for file in data.to_list() if file.extension == "json"],
-            transitive = [js, runtime_sources],
-        ).to_list()
-        owners = depset([struct(
-            label = label_text(label),
-            files = depset(transitive = [sources, declarations, data]),
+    leaves unsaid is the direct set, and `label` makes it the one owner,
+    whose record names `record_file`. `owner` is that record, for a caller
+    that built it with owner_record to write its file."""
+    if owner == None and label:
+        owner = owner_record(
+            label,
+            js = js,
+            runtime_sources = runtime_sources,
             declarations = declarations,
-            type_inputs = declarations,
-            runtime_files = tuple([(file, file) for file in runtime_files]),
-            importers = (),
+            data = data,
+            sources = sources,
             source_files = source_files,
             generated_inputs = generated_inputs,
-        )])
+            record_file = record_file,
+        )
     return TsInfo(
         js = js,
         js_maps = js_maps,
         runtime_sources = runtime_sources,
-        runtime_source_owners = depset([label_text(label)] if label and runtime_sources else []),
+        runtime_source_owners = depset([owner.label] if owner != None and runtime_sources else []),
         transitive_runtime_sources = _or_direct(transitive_runtime_sources, runtime_sources),
         declarations = declarations,
         data = data,
@@ -175,7 +207,7 @@ def ts_info(
         npm_packages = npm_packages,
         npm_files = npm_files,
         npm_view_files = npm_view_files,
-        owners = owners,
+        owners = depset([owner]) if owner != None else _EMPTY,
     )
 
 TsTestRunnerInfo = provider(

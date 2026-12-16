@@ -78,6 +78,12 @@ type VitestConfig struct {
 	// Stage maps a runfiles path to the runfiles path the launcher writes its
 	// content to as a regular file; ConfigFile is one of the destinations.
 	Stage map[string]string `json:"stage,omitempty"`
+	// OwnerRecords and LiveFiles are runfiles paths of the lists the launcher
+	// derives NpmContexts from in their place: the closure's owner record files
+	// by short path, and the test's runtime Files by exec path, each line "m "
+	// for a module or "d " for data and runtime sources.
+	OwnerRecords string `json:"owner_records,omitempty"`
+	LiveFiles    string `json:"live_files,omitempty"`
 }
 
 // NodeTestConfig carries no config file: node:test is configured by CLI flags
