@@ -39,6 +39,7 @@ _TSGO_RELEASE_REPO = "typescript_go_release"
 # Speed only: each leaves every listing as the release binary prints it.
 _TSGO_RELEASE_PATCHES = [
     Label("//ts/private/tsgo_source:release-matched-spec-index.patch"),
+    Label("//ts/private/tsgo_source:release-literal-exclude-trie.patch"),
 ]
 _TSGO_SOURCE_PATCHES = [
     Label("//ts/private/tsgo_source:isolated-declarations-bound-expando.patch"),

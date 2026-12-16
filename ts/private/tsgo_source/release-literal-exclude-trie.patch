@@ -1,0 +1,101 @@
+--- a/internal/vfs/vfsmatch/vfsmatch.go
++++ b/internal/vfs/vfsmatch/vfsmatch.go
+@@ -511,9 +511,61 @@
+ 
+ // globMatcher combines include and exclude patterns for file matching.
+ type globMatcher struct {
+-	includes    []globPattern
+-	excludes    []globPattern
+-	hadIncludes bool // true if include specs were provided (even if none compiled)
++	includes []globPattern
++	excludes []globPattern
++	// literalExcludes holds the case-sensitive excludes without wildcards, which
++	// excludes then omits: one lookup per path instead of one match per pattern.
++	literalExcludes *literalTrie
++	hadIncludes     bool // true if include specs were provided (even if none compiled)
++}
++
++// literalTrie is a set of literal exclude patterns, one level per path component.
++type literalTrie struct {
++	children map[string]*literalTrie
++	end      bool
++}
++
++func (t *literalTrie) add(components []component) {
++	for _, c := range components {
++		if t.children == nil {
++			t.children = map[string]*literalTrie{}
++		}
++		next := t.children[c.literal]
++		if next == nil {
++			next = &literalTrie{}
++			t.children[c.literal] = next
++		}
++		t = next
++	}
++	t.end = true
++}
++
++// matchesParts is whether a pattern in t matches prefix+suffix or one of its
++// ancestors, as an exclude pattern matches what a matched directory holds.
++func (t *literalTrie) matchesParts(prefix, suffix string) bool {
++	offset := 0
++	for {
++		if t.end {
++			return true
++		}
++		part, next, ok := nextPathPartParts(prefix, suffix, offset)
++		if !ok {
++			return false
++		}
++		if t = t.children[part]; t == nil {
++			return false
++		}
++		offset = next
++	}
++}
++
++func literalComponents(p *globPattern) bool {
++	for _, c := range p.components {
++		if c.kind != kindLiteral {
++			return false
++		}
++	}
++	return true
+ }
+ 
+ func newGlobMatcher(includeSpecs, excludeSpecs []string, basePath string, caseSensitive bool, usage Usage) *globMatcher {
+@@ -530,6 +582,13 @@
+ 	}
+ 	for _, spec := range excludeSpecs {
+ 		if p, ok := compileGlobPattern(spec, basePath, UsageExclude, caseSensitive); ok {
++			if caseSensitive && literalComponents(&p) {
++				if m.literalExcludes == nil {
++					m.literalExcludes = &literalTrie{}
++				}
++				m.literalExcludes.add(p.components)
++				continue
++			}
+ 			m.excludes = append(m.excludes, p)
+ 		}
+ 	}
+@@ -539,6 +598,9 @@
+ // matchesFileParts checks if prefix+suffix matches against the glob patterns.
+ // Returns the index of the matching include pattern and true if matched, or (0, false) if not.
+ func (m *globMatcher) matchesFileParts(prefix, suffix string) (int, bool) {
++	if m.literalExcludes != nil && m.literalExcludes.matchesParts(prefix, suffix) {
++		return 0, false
++	}
+ 	for i := range m.excludes {
+ 		if m.excludes[i].matchesParts(prefix, suffix) {
+ 			return 0, false
+@@ -560,6 +622,9 @@
+ 
+ // matchesDirectoryParts checks if files under the directory prefix+suffix could match any pattern.
+ func (m *globMatcher) matchesDirectoryParts(prefix, suffix string) bool {
++	if m.literalExcludes != nil && m.literalExcludes.matchesParts(prefix, suffix) {
++		return false
++	}
+ 	for i := range m.excludes {
+ 		if m.excludes[i].matchesParts(prefix, suffix) {
+ 			return false
