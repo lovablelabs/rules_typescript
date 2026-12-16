@@ -815,6 +815,7 @@ func renameFile(t *testing.T, root, from, to string) {
 // The fast path's BUILD edit outside the racy window leaves a record of the
 // edited tree, so the next run on it replays instead of running in full.
 func TestFastPath_TheRunAfterAWrittenBuildEditNoLongerRunsInFull(t *testing.T) {
+	t.Parallel()
 	requireTsgo(t)
 	root := writeTree(t, fastPathTree())
 	cache := t.TempDir()
@@ -1279,6 +1280,7 @@ func listingFiles(t *testing.T, cache string) map[string]string {
 // listing, and an import edit after it, to another source or the same one,
 // still patches past the entry it left stale.
 func TestFastPath_ABodyEditReplaysWithoutTouchingAListing(t *testing.T) {
+	t.Parallel()
 	requireTsgo(t)
 	root := writeTree(t, fastPathTree())
 	cache := t.TempDir()
@@ -1402,6 +1404,7 @@ func TestListingPatch_AnEntryOfAnOlderPatchStateIsListedAgain(t *testing.T) {
 // record names, not by every read: a source the phase only scanned keeps its
 // scan, so a body edit after it still replays from the scans.
 func TestFastPath_ABodyEditAfterAResolveReplayStillReplaysFromTheScans(t *testing.T) {
+	t.Parallel()
 	requireTsgo(t)
 	tree := fastPathTree()
 	tree["BUILD.bazel"] = "# gazelle:exclude tools/skipped\n"
@@ -1493,6 +1496,7 @@ func jsonModuleTree(extended bool) map[string]string {
 }
 
 func TestFastPath_AJSONModuleContentEditReplays(t *testing.T) {
+	t.Parallel()
 	requireTsgo(t)
 	root := writeTree(t, jsonModuleTree(false))
 	cache := t.TempDir()

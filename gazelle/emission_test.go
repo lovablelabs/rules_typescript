@@ -24,6 +24,7 @@ func TestEmissionLeavesFilePlacementToCompilerConstruction(t *testing.T) {
 		{"final_compile", "# gazelle:map_kind ts_compile custom_compile //:defs.bzl\n# gazelle:map_kind custom_compile final_compile //:defs.bzl\n"},
 	} {
 		t.Run(mapping.kind, func(t *testing.T) {
+			t.Parallel()
 			for _, input := range []struct {
 				file, source, importer string
 			}{
@@ -31,6 +32,7 @@ func TestEmissionLeavesFilePlacementToCompilerConstruction(t *testing.T) {
 				{"value.json", `{"value":1}`, "import data from '../fixtures/value.json'; export const value = data.value;\n"},
 			} {
 				t.Run(input.file, func(t *testing.T) {
+					t.Parallel()
 					root := writeTree(t, map[string]string{
 						"MODULE.bazel":           "module(name = \"sibling_emission\")\n",
 						"BUILD.bazel":            "",
@@ -298,6 +300,7 @@ func TestEmission_RootedUpdateCannotRequireUnpublishedPromotion(t *testing.T) {
 	} {
 		for _, inputs := range []string{"TypeScript", "JavaScript", "declarations", "JSON"} {
 			t.Run(update.name+"/"+inputs, func(t *testing.T) {
+				t.Parallel()
 				files := emissionPublicationTree(update.directive, "app")
 				switch inputs {
 				case "JavaScript":
@@ -354,6 +357,7 @@ func TestEmission_DirectRuntimeConsumerCannotLoseUnpublishedDemand(t *testing.T)
 			for _, emission := range []string{"", `emit = select({"//conditions:default": False}),`, `emit = select({"//conditions:default": True}),`} {
 				for _, consumer := range []string{"updated", "observed", "kept"} {
 					t.Run(fmt.Sprintf("indexed=%t/alias=%t/emit=%s/%s", indexed, alias, emission, consumer), func(t *testing.T) {
+						t.Parallel()
 						entry := "//lib:lib"
 						if alias {
 							entry = "//bridge:entry"
@@ -423,6 +427,7 @@ func TestEmission_KeptOwnerCannotCertifyUnemittedRuntimeInputs(t *testing.T) {
 	} {
 		for _, manual := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/manual=%t", owner.name, manual), func(t *testing.T) {
+				t.Parallel()
 				binary := `ts_binary(name = "run", entry_point = ":app")` + "\n"
 				if manual {
 					binary = "# keep\n" + binary
@@ -457,6 +462,7 @@ func TestEmission_KeptOwnerCannotCertifyUnemittedRuntimeInputs(t *testing.T) {
 		}
 		for _, kept := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/kept=%t", name, kept), func(t *testing.T) {
+				t.Parallel()
 				prefix := ""
 				if kept {
 					prefix = "# keep\n"
@@ -548,6 +554,7 @@ func TestEmission_UnknownMembershipCannotCertifyRuntimePublication(t *testing.T)
 	} {
 		for _, indexed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/indexed=%t", membership.name, indexed), func(t *testing.T) {
+				t.Parallel()
 				app := loadDefs + `"ts_binary", "ts_compile")
 ts_binary(name = "run", entry_point = ":app")
 ts_compile(name = "app", srcs = ["index.ts"], deps = ["//lib"], # keep
@@ -610,6 +617,7 @@ func TestEmission_UnknownRuntimeReferencesCannotPublishPartialUpdates(t *testing
 		for _, indexed := range []bool{false, true} {
 			for _, consumer := range []string{"updated", "observed", "kept"} {
 				t.Run(fmt.Sprintf("%s/indexed=%t/%s", reference.name, indexed, consumer), func(t *testing.T) {
+					t.Parallel()
 					binary := loadDefs + `"ts_binary")` + "\n"
 					if consumer == "kept" {
 						binary += "# keep\n"
@@ -692,6 +700,7 @@ func TestEmission_GeneratorToolsCannotBecomeOutputRuntimeDependencies(t *testing
 				{"unindexed partial", []string{"-index=false", "-r=false", "app"}},
 			} {
 				t.Run(identity.name+"/"+toolDeps+"/"+update.name, func(t *testing.T) {
+					t.Parallel()
 					generator := "//generated:generate"
 					if identity.name != "canonical" {
 						generator = "//bridge:generator"
@@ -1036,6 +1045,7 @@ func TestEmission_NodeRunnerAliasOptsInWithoutASecondRun(t *testing.T) {
 			{"unindexed partial", []string{"-index=false", "-r=false", "app"}},
 		} {
 			t.Run(mapping.name+"/"+update.name, func(t *testing.T) {
+				t.Parallel()
 				root := writeTree(t, map[string]string{
 					"MODULE.bazel":      module,
 					"BUILD.bazel":       mapping.directive,

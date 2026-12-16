@@ -33,6 +33,20 @@ func convergeGazelle(t *testing.T, repoRoot string) {
 	}
 }
 
+// gazelleOutput runs one successful Gazelle invocation and returns what it printed.
+// It also writes that output to stderr, so test.log keeps it when the test times out or panics.
+func gazelleOutput(t *testing.T, repoRoot string) string {
+	t.Helper()
+	output, err := protoGazelle(t, repoRoot)
+	if err != nil {
+		t.Fatalf("gazelle: %v\n%s", err, output)
+	}
+	if output != "" {
+		fmt.Fprintf(os.Stderr, "%s: %s\n", t.Name(), strings.TrimSuffix(output, "\n"))
+	}
+	return output
+}
+
 func TestRootPackageScopesRemainVisibleAfterUnusedPublisherIsRemoved(t *testing.T) {
 	requireTsgo(t)
 	var unclaimed map[string]string
@@ -722,6 +736,7 @@ func TestGeneratedTreeImportRetainsDirectOwnerWithoutOutputFiles(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			root := t.TempDir()
 			kind, load := tc.kind, "//:codegen.bzl"
 			producerPkg, outDir := "producer", "tree"
@@ -776,7 +791,7 @@ func TestGeneratedTreeImportRetainsDirectOwnerWithoutOutputFiles(t *testing.T) {
 					}
 				}
 				for pass := 1; pass <= 2; pass++ {
-					captureLog(t, func() { convergeGazelle(t, root) })
+					gazelleOutput(t, root)
 					for pkg, kind := range consumers {
 						found := false
 						for _, r := range loadRules(t, root, pkg) {

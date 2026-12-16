@@ -109,6 +109,7 @@ func primeRunRecord(t *testing.T, root, cache string) {
 }
 
 func TestRunRecord_ReplaysOnlyWhenEveryInputIsUnchanged(t *testing.T) {
+	t.Parallel()
 	requireTsgo(t)
 	root := writeTree(t, runRecordTree())
 	cache := t.TempDir()
@@ -227,6 +228,7 @@ func TestRunRecord_AReplayWritesTheRecordedRunsLog(t *testing.T) {
 }
 
 func TestRunRecord_VerifyFailsWhenAFullPassLogsOtherwise(t *testing.T) {
+	t.Parallel()
 	requireTsgo(t)
 	root := writeTree(t, runRecordTree())
 	cache := t.TempDir()
