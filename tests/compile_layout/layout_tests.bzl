@@ -260,13 +260,22 @@ sibling_scope_inputs_test = analysistest.make(_sibling_scope_inputs_impl)
 def _joined_scope_inputs_impl(ctx):
     env = analysistest.begin(ctx)
     tsgo = _action(env, "TsgoCheck")
-    asserts.true(env, tsgo != None, "the joined program runs no TsgoCheck")
+    asserts.true(env, tsgo != None, "the consumer program runs no TsgoCheck")
     if tsgo != None:
-        for source in ["lib.ts", "package.json"]:
+        asserts.false(
+            env,
+            "-source=" + _PKG + "/joined_scope/lib.ts" in tsgo.argv,
+            "a consumer under its owner's tsconfig compiles the owner's sources",
+        )
+        inputs = [_package_relative(f) for f in tsgo.inputs.to_list()]
+
+        # The owner's declaration stands in for those sources; its scope still
+        # reaches the consumer, which is what this fixture pins.
+        for input in ["joined_scope/lib.d.ts", "joined_scope/package.json"]:
             asserts.true(
                 env,
-                "-source=" + _PKG + "/joined_scope/" + source in tsgo.argv,
-                "a joined consumer compiles its owner's sources under their original scope: " + source,
+                input in inputs,
+                "a consumer reads its owner's " + input,
             )
     return analysistest.end(env)
 

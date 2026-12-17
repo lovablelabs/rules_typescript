@@ -21,6 +21,7 @@ func runManifest(args []string) error {
 		"the extension a .tsx emits: .js, or .jsx under jsx: preserve")
 	runtimeTargets := flags.String("runtime_targets", "", "declared source-to-runtime package targets as JSON; preserve the authored package format")
 	declarationTargets := flags.String("declaration_targets", "", "exact source-to-declaration package targets as JSON")
+	emitted := flags.Bool("emitted_js", false, "the compile emits JavaScript, so a js target takes its emitted name and an undeclared type is module")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -45,8 +46,11 @@ func runManifest(args []string) error {
 				return err
 			}
 		}
+		// A program that publishes declarations need not emit JavaScript: its
+		// runtime is the source its targets already name, so only a dts target
+		// takes an emitted name, and an undeclared type stays undeclared.
 		publication := *declarationTargets != ""
-		out, err = walkManifest(data, publication, func(target, role, pointer string, key bool) (string, error) {
+		out, err = walkManifest(data, *emitted, func(target, role, pointer string, key bool) (string, error) {
 			selected := targets
 			if role != "js" {
 				if role != "dts" || !publication {
@@ -56,6 +60,9 @@ func runManifest(args []string) error {
 			}
 			projected, constrained, err := projectManifestTarget(target, pointer, selected)
 			if err != nil || constrained || !publication || key {
+				return projected, err
+			}
+			if role == "js" && !*emitted {
 				return projected, err
 			}
 			return emittedFile(target, role, pointer, *tsx)

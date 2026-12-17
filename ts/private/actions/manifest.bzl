@@ -2,7 +2,7 @@
 
 load("//ts/private:toolchain.bzl", "get_tools_toolchain")
 
-def manifest_action(ctx, src, out, tsx_extension = None, runtime_targets = None, declaration_targets = None):
+def manifest_action(ctx, src, out, tsx_extension = None, runtime_targets = None, declaration_targets = None, emitted_js = False):
     args = ctx.actions.args()
     args.use_param_file("@%s", use_always = False)
     args.set_param_file_format("multiline")
@@ -12,6 +12,8 @@ def manifest_action(ctx, src, out, tsx_extension = None, runtime_targets = None,
         args.add("-runtime_targets=" + json.encode(runtime_targets))
     if declaration_targets != None:
         args.add("-declaration_targets=" + json.encode(declaration_targets))
+    if emitted_js:
+        args.add("-emitted_js")
     args.add(src)
     args.add(out)
     ctx.actions.run(

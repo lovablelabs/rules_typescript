@@ -1,15 +1,12 @@
-"""A ts_test and the compile under its tsconfig are one program: the test
-checks the compile's sources beside its own files and never reads the
-compile's declarations, on any path through its deps; a test under another
-tsconfig, and a ts_compile, read them."""
+"""A ts_test reads its deps' declarations, the compile under its own tsconfig
+included, on every path through its deps -- as a ts_compile does."""
 
 load("//ts:defs.bzl", "ts_compile", "ts_config", "ts_test")
 load(
     ":package_program_tests.bzl",
-    "checks_the_sources_test",
     "compile_reads_the_declarations_test",
-    "drops_the_declarations_on_every_path_test",
     "owners_record_test",
+    "reads_the_declarations_on_every_path_test",
     "reads_the_declarations_test",
 )
 
@@ -97,9 +94,11 @@ ts_test(
     ],
 )
 
-checks_the_sources_test(
-    name = "checks_the_sources_test",
+# The compile beside the test in the package: its tsconfig is the test's.
+reads_the_declarations_test(
+    name = "reads_the_package_declarations_test",
     dep = ":lib",
+    same_tsconfig = True,
     target_under_test = ":lib_test",
     tsconfig = ":tsconfig",
 )
@@ -107,12 +106,13 @@ checks_the_sources_test(
 reads_the_declarations_test(
     name = "reads_the_declarations_test",
     dep = ":lib",
+    same_tsconfig = False,
     target_under_test = ":other_test",
     tsconfig = ":tsconfig_other",
 )
 
-drops_the_declarations_on_every_path_test(
-    name = "drops_the_declarations_on_every_path_test",
+reads_the_declarations_on_every_path_test(
+    name = "reads_the_declarations_on_every_path_test",
     dep = ":lib",
     target_under_test = ":both_test",
     through = ":mid",
