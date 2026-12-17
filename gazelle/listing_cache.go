@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"github.com/mikn/rules_typescript/gazelle/incremental"
 	"github.com/mikn/rules_typescript/ts/tools/explainfiles"
@@ -102,6 +103,32 @@ type cachedCandidate struct {
 	Block                 int
 	Resolved, Skipped     string
 }
+
+// sharedCandidates is candidates as an entry keeps them, sharing their array
+// as the entry shares the listing's: a saved entry and the program it was
+// saved from hold one copy, and neither is changed after the save.
+func sharedCandidates(candidates []resolutionCandidate) []cachedCandidate {
+	return unsafe.Slice((*cachedCandidate)(unsafe.Pointer(unsafe.SliceData(candidates))), len(candidates))
+}
+
+// cachedCandidate is resolutionCandidate with exported fields, field for field;
+// sharedCandidates relies on that, and these fail to compile when it breaks.
+var (
+	_ = [1]struct{}{}[unsafe.Sizeof(cachedCandidate{})-unsafe.Sizeof(resolutionCandidate{})]
+	_ = [1]struct{}{}[unsafe.Sizeof(resolutionCandidate{})-unsafe.Sizeof(cachedCandidate{})]
+	_ = [1]struct{}{}[unsafe.Offsetof(cachedCandidate{}.File)-unsafe.Offsetof(resolutionCandidate{}.file)]
+	_ = [1]struct{}{}[unsafe.Offsetof(cachedCandidate{}.Metadata)-unsafe.Offsetof(resolutionCandidate{}.metadata)]
+	_ = [1]struct{}{}[unsafe.Offsetof(cachedCandidate{}.Kind)-unsafe.Offsetof(resolutionCandidate{}.kind)]
+	_ = [1]struct{}{}[unsafe.Offsetof(cachedCandidate{}.Block)-unsafe.Offsetof(resolutionCandidate{}.block)]
+	_ = [1]struct{}{}[unsafe.Offsetof(cachedCandidate{}.Resolved)-unsafe.Offsetof(resolutionCandidate{}.resolved)]
+	_ = [1]struct{}{}[unsafe.Offsetof(cachedCandidate{}.Skipped)-unsafe.Offsetof(resolutionCandidate{}.skipped)]
+	_ = [1]struct{}{}[unsafe.Offsetof(resolutionCandidate{}.file)-unsafe.Offsetof(cachedCandidate{}.File)]
+	_ = [1]struct{}{}[unsafe.Offsetof(resolutionCandidate{}.metadata)-unsafe.Offsetof(cachedCandidate{}.Metadata)]
+	_ = [1]struct{}{}[unsafe.Offsetof(resolutionCandidate{}.kind)-unsafe.Offsetof(cachedCandidate{}.Kind)]
+	_ = [1]struct{}{}[unsafe.Offsetof(resolutionCandidate{}.block)-unsafe.Offsetof(cachedCandidate{}.Block)]
+	_ = [1]struct{}{}[unsafe.Offsetof(resolutionCandidate{}.resolved)-unsafe.Offsetof(cachedCandidate{}.Resolved)]
+	_ = [1]struct{}{}[unsafe.Offsetof(resolutionCandidate{}.skipped)-unsafe.Offsetof(cachedCandidate{}.Skipped)]
+)
 
 // listingID names a cached listing. A files-list projection's key also names
 // its family, the listings of the same base with other files lists, which a new
@@ -462,14 +489,13 @@ func saveListing(id listingID, repoRoot, subject string, args []string, p *progr
 		return joinedPath
 	}
 	entry := cachedListing{Listing: p.Listing, Resolution: p.resolution, FilesList: id.files, Refused: p.refused,
-		Reads: make([]string, 0, len(p.Files)+3*len(p.candidates)+1), Candidates: make([]cachedCandidate, 0, len(p.candidates))}
+		Reads: make([]string, 0, len(p.Files)+3*len(p.candidates)+1), Candidates: sharedCandidates(p.candidates)}
 	for _, file := range p.Files {
 		if !strings.HasPrefix(file, embeddedLibs) {
 			entry.Reads = append(entry.Reads, abs(file))
 		}
 	}
 	for _, c := range p.candidates {
-		entry.Candidates = append(entry.Candidates, c.cached())
 		for _, probed := range []string{c.path, c.resolved, c.skipped} {
 			if probed != "" && !strings.HasPrefix(probed, embeddedLibs) {
 				entry.Reads = append(entry.Reads, abs(probed))
