@@ -29,11 +29,13 @@ const maxPredecodeWorkers = 8
 const takenListingsFile = "listings-taken"
 
 type listingPredecode struct {
-	mu            sync.Mutex
-	dir           string
-	jobs          map[string]*predecodeJob
-	taken         map[string]bool
-	verify        bool
+	mu     sync.Mutex
+	dir    string
+	jobs   map[string]*predecodeJob
+	taken  map[string]bool
+	verify bool
+	// record is whether finish writes the taken keys: only a full run takes every listing the next one may.
+	record        bool
 	stopped       atomic.Bool
 	ahead, onWalk atomic.Int64
 	wg            sync.WaitGroup
@@ -123,7 +125,7 @@ func predecodeKeys(dir string) []string {
 	return keys
 }
 
-func (d *listingPredecode) start(dir string, verify bool) {
+func (d *listingPredecode) start(dir string, verify, record bool) {
 	keys := predecodeKeys(dir)
 	queue := make([]*predecodeJob, len(keys))
 	jobs := make(map[string]*predecodeJob, len(keys))
@@ -132,7 +134,7 @@ func (d *listingPredecode) start(dir string, verify bool) {
 		jobs[key] = queue[i]
 	}
 	d.mu.Lock()
-	d.dir, d.jobs, d.taken, d.verify = dir, jobs, map[string]bool{}, verify
+	d.dir, d.jobs, d.taken, d.verify, d.record = dir, jobs, map[string]bool{}, verify, record
 	d.mu.Unlock()
 	d.stopped.Store(false)
 	d.ahead.Store(0)
@@ -176,12 +178,12 @@ func (d *listingPredecode) take(key string) (entry *cachedListing, fresh bool, e
 }
 
 // finish stops the workers, waits for them, drops every entry the run never
-// took, and records the keys it took for the next run.
+// took, and on a full run records the keys it took for the next run.
 func (d *listingPredecode) finish() {
 	d.stopped.Store(true)
 	d.wg.Wait()
 	d.mu.Lock()
-	dir, taken := d.dir, d.taken
+	dir, taken, record := d.dir, d.taken, d.record
 	d.dir, d.jobs, d.taken = "", nil, nil
 	d.mu.Unlock()
 	if dir == "" {
@@ -189,6 +191,9 @@ func (d *listingPredecode) finish() {
 	}
 	if listingVerbose {
 		log.Printf("typescript: listing cache predecode: %d decoded ahead, %d on the walk", d.ahead.Load(), d.onWalk.Load())
+	}
+	if !record {
+		return
 	}
 	var list strings.Builder
 	for _, key := range slices.Sorted(maps.Keys(taken)) {

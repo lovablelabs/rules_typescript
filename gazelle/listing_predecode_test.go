@@ -54,7 +54,7 @@ func cachedEntries(t *testing.T, files ...string) map[string]string {
 // The walk asks for each listing only when it reaches the directory, so a decode that waited for it ran on the main goroutine.
 func TestListingPredecode_ServesAnEntryDecodedBeforeTheWalkAsks(t *testing.T) {
 	keys := cachedEntries(t, "a.ts", "b.ts")
-	predecodes.start(listingCacheDir, false)
+	predecodes.start(listingCacheDir, false, true)
 	predecodes.wg.Wait()
 	for _, key := range keys {
 		if err := os.Remove(filepath.Join(listingCacheDir, key)); err != nil {
@@ -85,7 +85,7 @@ func TestListingPredecode_VerifyFailsWhenAnEntryDiffersFromItsSequentialDecode(t
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			key := cachedEntries(t, "a.ts")["a.ts"]
-			predecodes.start(listingCacheDir, true)
+			predecodes.start(listingCacheDir, true, true)
 			predecodes.wg.Wait()
 			if tc.rewrite {
 				entry := cachedListing{Listing: explainfiles.Listing{Files: []string{"other.ts"}}}
@@ -113,7 +113,7 @@ func TestListingPredecode_TakesRacingTheWorkersEachGetTheirOwnEntry(t *testing.T
 		files[i] = fmt.Sprintf("f%d.ts", i)
 	}
 	keys := cachedEntries(t, files...)
-	predecodes.start(listingCacheDir, false)
+	predecodes.start(listingCacheDir, false, true)
 	var wg sync.WaitGroup
 	for file, key := range keys {
 		wg.Go(func() {
@@ -131,12 +131,12 @@ func TestListingPredecode_TakesRacingTheWorkersEachGetTheirOwnEntry(t *testing.T
 // A cache keeps entries for keys no run asks for any more; only the keys the last full run took are decoded ahead.
 func TestListingPredecode_DecodesOnlyTheKeysTheLastRunTook(t *testing.T) {
 	keys := cachedEntries(t, "live.ts", "orphan.ts")
-	predecodes.start(listingCacheDir, false)
+	predecodes.start(listingCacheDir, false, true)
 	if p, _ := loadListing(listingID{key: keys["live.ts"]}, "tsconfig.json"); p == nil {
 		t.Fatal("live listing missing")
 	}
 	predecodes.finish()
-	predecodes.start(listingCacheDir, false)
+	predecodes.start(listingCacheDir, false, true)
 	predecodes.mu.Lock()
 	queued := slices.Sorted(maps.Keys(predecodes.jobs))
 	predecodes.mu.Unlock()

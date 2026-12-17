@@ -70,7 +70,7 @@ func (l *tsLang) RegisterFlags(fs *flag.FlagSet, _ string, c *config.Config) {
 		"on: list in this process through the typescript-go linked in when tsgo is a release of the same TypeScript version, "+
 			"else through tsgo; verify: also list each through tsgo and fail on any difference; off: always list through tsgo")
 	fs.StringVar(&parallelMode, "ts_parallel", "on",
-		"with -ts_listing_cache on a full recursive run, on: decode the cached listings on a worker pool ahead of the walk; "+
+		"with -ts_listing_cache, on: decode the cached listings on a worker pool ahead of the walk; "+
 			"off: decode each when the walk reaches it; verify: read each again when the walk reaches it and exit on any difference")
 	l.programs = tc.programs
 	c.Exts[languageName] = tc
@@ -158,8 +158,8 @@ func (l *tsLang) CheckFlags(fs *flag.FlagSet, c *config.Config) error {
 		return err
 	}
 	traceRun("full pass")
-	if listingCacheDir != "" && parallelMode != "off" && s.fullWalk {
-		predecodes.start(listingCacheDir, parallelMode == "verify")
+	if listingCacheDir != "" && parallelMode != "off" {
+		predecodes.start(listingCacheDir, parallelMode == "verify", s.fullWalk)
 	}
 	if err := startResolveRecord(fs, c, s); err != nil {
 		return err
