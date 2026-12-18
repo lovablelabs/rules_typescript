@@ -55,8 +55,8 @@ func listingNameSkipped(name string) bool {
 	return name == "node_modules" || isProjection(name)
 }
 
-// installMarkers are what a pnpm install rewrites: the probes a listing keeps skip node_modules.
-var installMarkers = []string{"node_modules/.modules.yaml", "node_modules/.pnpm/lock.yaml"}
+// installMarkers stand for node_modules, which the probes a listing keeps skip.
+var installMarkers = incremental.InstallMarkers
 
 var listingHits, listingAbsent, listingStale atomic.Int64
 

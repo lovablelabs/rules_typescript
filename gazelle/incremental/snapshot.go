@@ -132,7 +132,8 @@ func entryLine(path string) string {
 	return ReadLine(path, info)
 }
 
-// ReadLine is the stat line of path, given info, an lstat of it.
+// ReadLine is the stat line of path, given info, an lstat of it; an install
+// marker's line is its content instead.
 func ReadLine(path string, info fs.FileInfo) string {
 	changed := ChangeTime(info)
 	if IgnoresCtime(path) {
@@ -143,7 +144,43 @@ func ReadLine(path string, info fs.FileInfo) string {
 		target, _ := os.Readlink(path)
 		line += " -> " + target
 	}
+	if info.Mode().IsRegular() && installMarker(path) {
+		if sum, ok := markerSum(path, line); ok {
+			return fmt.Sprintf("%o %x", info.Mode(), sum)
+		}
+	}
 	return line
+}
+
+// InstallMarkers are the files below the repository root that a pnpm install
+// rewrites, with the same bytes when it changes nothing.
+var InstallMarkers = []string{"node_modules/.modules.yaml", "node_modules/.pnpm/lock.yaml"}
+
+func installMarker(path string) bool {
+	path = filepath.ToSlash(path)
+	for _, marker := range InstallMarkers {
+		if strings.HasSuffix(path, "/"+marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// markerSums holds each marker's digest by its stat line, so a run reads it once.
+var markerSums sync.Map
+
+func markerSum(path, line string) ([sha256.Size]byte, bool) {
+	key := path + "\x00" + line
+	if sum, ok := markerSums.Load(key); ok {
+		return sum.([sha256.Size]byte), true
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return [sha256.Size]byte{}, false
+	}
+	sum := sha256.Sum256(data)
+	markerSums.Store(key, sum)
+	return sum, true
 }
 
 var tools sync.Map
