@@ -165,11 +165,41 @@ type traceSplitter struct {
 	// The paths pattern and substitution whose candidate the next candidate line announces.
 	pattern, substitution, substituted string
 	rels                               *sync.Map
+	// The first-party directory each node_modules directory a probe names links to, or "".
+	linked   map[string]string
+	realRoot string
 }
 
 func newTraceSplitter(root string, facts *resolutionFacts) *traceSplitter {
 	rels, _ := outsideRels.LoadOrStore(root, &sync.Map{})
 	return &traceSplitter{root: root, under: filepath.Clean(root) + string(filepath.Separator), facts: facts, rels: rels.(*sync.Map)}
+}
+
+// linkedFirstParty is the first-party path a probe under node_modules reaches
+// through a symlink, such as a workspace package's package.json, or "".
+func (t *traceSplitter) linkedFirstParty(rel string) string {
+	if strings.HasPrefix(rel, "../") || !strings.Contains(rel, "node_modules/") || strings.Contains(rel, "node_modules/.pnpm/") {
+		return ""
+	}
+	dir, base := path.Split(rel)
+	linked, seen := t.linked[dir]
+	if !seen {
+		if t.linked == nil {
+			t.linked = map[string]string{}
+			t.realRoot, _ = filepath.EvalSymlinks(t.root)
+		}
+		realDir, err := filepath.EvalSymlinks(filepath.Join(t.root, filepath.FromSlash(dir)))
+		if r, relErr := filepath.Rel(t.realRoot, realDir); err == nil && t.realRoot != "" && relErr == nil {
+			if r = filepath.ToSlash(r); r != ".." && !strings.HasPrefix(r, "../") && firstParty(r+"/") {
+				linked = r
+			}
+		}
+		t.linked[dir] = linked
+	}
+	if linked == "" {
+		return ""
+	}
+	return internString(path.Join(linked, base))
 }
 
 // outsideRels holds, per root, the relative path of each path the fast path of
@@ -328,7 +358,10 @@ func (t *traceSplitter) line(raw string) error {
 				return err
 			}
 			metadata := path.Base(candidate) == "package.json" && missing != t.jsonModule
-			if firstParty(candidate) && (metadata || programCandidate(candidate) || t.kind == "module" && path.Ext(candidate) == ".json") {
+			if !firstParty(candidate) {
+				candidate = t.linkedFirstParty(candidate)
+			}
+			if candidate != "" && (metadata || programCandidate(candidate) || t.kind == "module" && path.Ext(candidate) == ".json") {
 				t.candidates = append(t.candidates, resolutionCandidate{from: t.from, specifier: t.specifier, path: candidate, file: !metadata, metadata: metadata})
 			}
 		}
@@ -341,7 +374,10 @@ func (t *traceSplitter) line(raw string) error {
 			if err != nil {
 				return err
 			}
-			if firstParty(candidate) && path.Base(candidate) == "package.json" {
+			if !firstParty(candidate) {
+				candidate = t.linkedFirstParty(candidate)
+			}
+			if candidate != "" && path.Base(candidate) == "package.json" {
 				t.candidates = append(t.candidates, resolutionCandidate{from: t.from, specifier: t.specifier, path: candidate, metadata: true})
 			}
 		}

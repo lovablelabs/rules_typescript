@@ -218,6 +218,14 @@ func TestListingCache_PatchedListingEqualsAFreshListing(t *testing.T) {
 		start, edit map[string]string
 		drop        []string
 		check       func(*program) bool
+		// linked links app/node_modules/ui to the workspace package ui.
+		linked bool
+	}
+	linkedUI := map[string]string{
+		"app/src/u.ts":    "import { b } from 'ui/b';\nexport const u = b;\n",
+		"ui/package.json": `{"name":"ui","version":"1.0.0","exports":{"./b":"./src/b.ts"}}`,
+		"ui/src/b.ts":     "export const b = 1;\n",
+		"ui/src/c.ts":     "export const c = 1;\n",
 	}
 	besides := func(name, code string) row {
 		start, edit := importBeside(code)
@@ -268,11 +276,34 @@ func TestListingCache_PatchedListingEqualsAFreshListing(t *testing.T) {
 			"app/src/b.ts":   "import { d } from './lib';\nexport const b = d;\n",
 			"app/src/lib.ts": "export const d = 3;\n",
 		}},
+		{name: "a version bump of the importers' package.json", edit: map[string]string{
+			"app/package.json": `{"name":"app","version":"2.0.0","scripts":{"build":"tsc"}}`,
+		}},
+		{name: "exports added to the importers' package.json that no import of its own names", edit: map[string]string{
+			"app/package.json": `{"name":"app","exports":{"./a":"./src/a.ts"}}`,
+		}},
+		{name: "an export added beside the one an import of the package's own name asks for", start: map[string]string{
+			"app/package.json": `{"name":"app","exports":{"./b":"./src/b.ts"}}`,
+			"app/src/a.ts":     "import { b } from 'app/b';\nexport const a = b;\n",
+		}, edit: map[string]string{
+			"app/package.json": `{"name":"app","exports":{"./b":"./src/b.ts","./c":"./src/c.ts"}}`,
+		}},
+		{name: "an export no import names added to a workspace package linked into node_modules", start: linkedUI, linked: true, edit: map[string]string{
+			"ui/package.json": `{"name":"ui","version":"1.0.0","exports":{"./b":"./src/b.ts","./c":"./src/c.ts"}}`,
+		}},
+		{name: "a version bump of a workspace package linked into node_modules", start: linkedUI, linked: true, edit: map[string]string{
+			"ui/package.json": `{"name":"ui","version":"2.0.0","exports":{"./b":"./src/b.ts"}}`,
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tree := patchFixture()
 			maps.Copy(tree, tc.start)
 			l := newListingRuns(t, tree)
+			if tc.linked {
+				if err := os.Symlink("../../ui", filepath.Join(l.root, "app/node_modules/ui")); err != nil {
+					t.Fatal(err)
+				}
+			}
 			l.list("app/tsconfig.json")
 			writeWorkspace(t, l.root, tc.edit)
 			for _, rel := range tc.drop {
@@ -388,6 +419,29 @@ func TestListingCache_PatchRefusesWhatItDoesNotModel(t *testing.T) {
 		}, edit: map[string]string{
 			"app/src/a.ts": "import { b } from './b';\nimport type { X } from 'dual';\nexport const a = b;\nexport type A = typeof X;\n",
 		}},
+		{name: "a type added to the importers' package.json", edit: map[string]string{
+			"app/package.json": `{"name":"app","type":"commonjs"}`,
+		}},
+		{name: "exports changed under an import of the package's own name", start: map[string]string{
+			"app/package.json": `{"name":"app","exports":{"./b":"./src/b.ts"}}`,
+			"app/src/a.ts":     "import { b } from 'app/b';\nexport const a = b;\n",
+		}, edit: map[string]string{
+			"app/package.json": `{"name":"app","exports":{"./b":"./src/lib/d.ts"}}`,
+		}},
+		{name: "exports changed in a package.json with an empty name that an import resolves through", start: map[string]string{
+			"app/package.json": `{"name":"","exports":{"./b":"./src/b.ts"}}`,
+			"app/src/a.ts":     "import { b } from 'b';\nexport const a = b;\n",
+		}, edit: map[string]string{
+			"app/package.json": `{"name":"","exports":{"./b":"./src/lib/d.ts"}}`,
+		}},
+		{name: "types changed in the package.json of an ancestor directory an import names", start: map[string]string{
+			"app/src/lib/package.json": `{"types":"./one.ts"}`,
+			"app/src/lib/one.ts":       "export const one = 1;\n",
+			"app/src/lib/two.ts":       "export const two = 2;\n",
+			"app/src/lib/x/y.ts":       "export * from '..';\n",
+		}, edit: map[string]string{
+			"app/src/lib/package.json": `{"types":"./two.ts"}`,
+		}},
 		{name: "an added file importing a package an import type resolves with a resolution-mode", start: map[string]string{
 			"app/src/t.ts": "export type T = import('dual', { with: { 'resolution-mode': 'require' } }).X;\n",
 		}, edit: map[string]string{
@@ -408,6 +462,130 @@ func TestListingCache_PatchRefusesWhatItDoesNotModel(t *testing.T) {
 				t.Errorf("the edit was patched instead of listed again (%d runs)", l.runs)
 			}
 		})
+	}
+}
+
+// An import of a workspace package through a node_modules symlink reads the
+// package's own package.json, and its exports pick the file the import resolves to.
+func TestListingCache_ExportsEditedInASymlinkedWorkspacePackageRelistsItsImporter(t *testing.T) {
+	// Without jsx, no implicit jsx-runtime import of the package's sources reads its package.json as their scope.
+	noJSX := strings.Replace(patchFixtureConfig, `"jsx":"react-jsx",`, "", 1)
+	for _, tc := range []struct{ name, uiSrc, config string }{
+		{"ui source with a bare import", "import { dep } from 'dep';\nexport const b = dep;\n", patchFixtureConfig},
+		{"ui source with a relative import", "import { c } from './c';\nexport const b = c;\n", patchFixtureConfig},
+		{"ui source with a bare import, no jsx", "import { dep } from 'dep';\nexport const b = dep;\n", noJSX},
+		{"ui source with a relative import, no jsx", "import { c } from './c';\nexport const b = c;\n", noJSX},
+		{"ui source with no import, no jsx", "export const b = 1;\n", noJSX},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newListingRuns(t, map[string]string{
+				"app/package.json":                 `{"name":"app"}`,
+				"app/tsconfig.json":                tc.config,
+				"app/src/a.ts":                     "import { b } from 'ui/b';\nexport const a = b;\n",
+				"ui/package.json":                  `{"name":"ui","exports":{"./b":"./src/b.ts"}}`,
+				"ui/src/b.ts":                      tc.uiSrc,
+				"ui/src/b2.ts":                     "export const b = 2;\n",
+				"ui/src/c.ts":                      "export const c = 1;\n",
+				"ui/node_modules/dep/package.json": `{"name":"dep","types":"index.d.ts"}`,
+				"ui/node_modules/dep/index.d.ts":   "export declare const dep: number;\n",
+			})
+			if err := os.MkdirAll(filepath.Join(l.root, "app/node_modules"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("../../ui", filepath.Join(l.root, "app/node_modules/ui")); err != nil {
+				t.Fatal(err)
+			}
+			l.list("app/tsconfig.json")
+			writeWorkspace(t, l.root, map[string]string{
+				"ui/package.json": `{"name":"ui","exports":{"./b":"./src/b2.ts"}}`,
+			})
+			patched := l.list("app/tsconfig.json")
+			if diff := listingDifference(patched, l.fresh("app/tsconfig.json")); diff != "" {
+				t.Errorf("the cached listing differs from tsgo's (%d runs):\n%s", l.runs, diff)
+			}
+		})
+	}
+}
+
+// Every package.json field tsgo's resolver reads must move the scope facts,
+// and a field it never reads must not.
+func TestListingCache_ScopeFactsMoveWithEveryResolverField(t *testing.T) {
+	const before = `{"name":"ui","type":"module","main":"a.js","types":"a.d.ts","typings":"a.d.ts",` +
+		`"typesVersions":{"*":{"a":["a.d.ts"]}},"exports":{"./a":"./a.ts"},"imports":{"#a":"./a.ts"},` +
+		`"version":"1.0.0","scripts":{"b":"tsc"},"dependencies":{"x":"1"}}`
+	readSubpath := func(content, subpath string) scopeFacts {
+		file := filepath.Join(t.TempDir(), "package.json")
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		facts, ok := readScopeFacts(file, subpath)
+		if !ok {
+			t.Fatalf("no facts for %s", content)
+		}
+		return facts
+	}
+	read := func(content string) scopeFacts { return readSubpath(content, "") }
+	base := read(before)
+	for field, edit := range map[string][2]string{
+		"name":          {`"name":"ui"`, `"name":"ui2"`},
+		"type":          {`"type":"module"`, `"type":"commonjs"`},
+		"main":          {`"main":"a.js"`, `"main":"b.js"`},
+		"types":         {`"types":"a.d.ts"`, `"types":"b.d.ts"`},
+		"typings":       {`"typings":"a.d.ts"`, `"typings":"b.d.ts"`},
+		"typesVersions": {`"a":["a.d.ts"]`, `"a":["b.d.ts"]`},
+		"exports":       {`"./a":"./a.ts"`, `"./a":"./b.ts"`},
+		"imports":       {`"#a":"./a.ts"`, `"#a":"./b.ts"`},
+	} {
+		if read(strings.Replace(before, edit[0], edit[1], 1)) == base {
+			t.Errorf("an edit of %s keeps the scope facts", field)
+		}
+	}
+	for field, edit := range map[string][2]string{
+		"version":      {`"version":"1.0.0"`, `"version":"2.0.0"`},
+		"scripts":      {`"b":"tsc"`, `"b":"tsgo"`},
+		"dependencies": {`"x":"1"`, `"x":"2"`},
+	} {
+		if read(strings.Replace(before, edit[0], edit[1], 1)) != base {
+			t.Errorf("an edit of %s moves the scope facts", field)
+		}
+	}
+	// An import through node_modules asks exports for one subpath: an exact key wins over every pattern.
+	const exports = `{"name":"ui","exports":{"./a":"./a.ts","./b":"./b.ts","./p/*":"./p/*.ts"}}`
+	for _, tc := range []struct {
+		subpath, from, to string
+		moves             bool
+	}{
+		{"./a", `"./a":"./a.ts"`, `"./a":"./x.ts"`, true},
+		{"./a", `"./b":"./b.ts"`, `"./b":"./x.ts"`, false},
+		{"./a", `"./p/*":"./p/*.ts"`, `"./p/*":"./q/*.ts"`, false},
+		{"./p/x", `"./p/*":"./p/*.ts"`, `"./p/*":"./q/*.ts"`, true},
+		{"./p/x", `"./b":"./b.ts"`, `"./p/x":"./x.ts"`, true},
+		{"./c", `"./b":"./b.ts"`, `"./c":"./c.ts"`, true},
+		{"./c", `"./b":"./b.ts"`, `"./b":"./x.ts"`, false},
+	} {
+		edited := strings.Replace(exports, tc.from, tc.to, 1)
+		if moved := readSubpath(edited, tc.subpath) != readSubpath(exports, tc.subpath); moved != tc.moves {
+			t.Errorf("for subpath %s, editing %s to %s moves the facts: %v, want %v", tc.subpath, tc.from, tc.to, moved, tc.moves)
+		}
+	}
+}
+
+// A package.json rewritten after the run took its stat line vouches for no
+// listing: tsgo may have read the older bytes.
+func TestListingCache_ScopeFactsReadPastTheRunsStatLineAreNotRecorded(t *testing.T) {
+	saved := listingStats
+	listingStats = &incremental.StatCache{}
+	t.Cleanup(func() { listingStats = saved })
+	file := filepath.Join(t.TempDir(), "package.json")
+	if err := os.WriteFile(file, []byte(`{"name":"app"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	listingStats.Line(file)
+	if err := os.WriteFile(file, []byte(`{"name":"app","exports":{"./a":"./a.ts"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if facts, ok := scopeFactsOf(file, ""); ok {
+		t.Errorf("recorded %+v, read past the run's stat line", facts)
 	}
 }
 
